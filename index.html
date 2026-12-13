@@ -329,6 +329,7 @@ tr.row-crit:hover{background:#ffeded!important}
   .legend .row.clickable{padding:9px 9px;margin:-9px -9px;min-height:40px;box-sizing:border-box}
 }
 </style>
+<link rel="stylesheet" href="phase.css?v=56">
 </head>
 <body>
 
@@ -341,27 +342,27 @@ tr.row-crit:hover{background:#ffeded!important}
       </div>
       <div>
         <h1>Monitor Order PR &amp; PO</h1>
-        <div class="sub">Bahan &amp; Spareparts · Sheet "Response"</div>
+        <div class="sub">Purchase FS · Bahan &amp; Spareparts</div>
       </div>
     </div>
     <div class="header-actions">
       <span class="sync-pill" id="syncPill"><span class="dot load" id="syncDot"></span><span id="syncText">Memuat…</span></span>
       <button class="sync-pill" id="qaPill" style="display:none;cursor:pointer;font-weight:700">⚠ <span id="qaCount">0</span> temuan data</button>
-      <button class="btn" id="refreshBtn" title="Ambil data terbaru dari spreadsheet">
+      <button class="btn" id="refreshBtn" aria-label="Refresh" title="Ambil data terbaru dari spreadsheet">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-        Refresh
+        <span>Refresh</span>
       </button>
-      <button class="btn" id="installBtn" style="display:none" title="Pasang dashboard ini sebagai aplikasi">
+      <button class="btn" id="installBtn" aria-label="Install App" style="display:none" title="Pasang dashboard ini sebagai aplikasi">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
-        Install App
+        <span>Install App</span>
       </button>
       <button class="btn primary" id="addBtn" title="Tambah order baru">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
         Tambah
       </button>
-      <button class="btn primary" id="exportBtn" title="Export data terfilter ke CSV">
+      <button class="btn primary" id="exportBtn" aria-label="Export CSV" title="Export data terfilter ke CSV">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
-        Export CSV
+        <span>Export CSV</span>
       </button>
     </div>
   </div>
@@ -374,7 +375,9 @@ tr.row-crit:hover{background:#ffeded!important}
     <button id="syncBannerClose" title="Tutup">×</button>
   </div>
   <main id="main"></main>
-  <div class="toast" id="toast"></div>
+  <nav id="dock" aria-label="Navigasi cepat"></nav>
+  <dialog id="orderPanel" aria-labelledby="detailTitle"></dialog>
+  <div class="toast" id="toast" role="status"></div>
   <div class="modal-back" id="modalBack" style="display:none">
     <div class="modal" id="modalBox">
       <div class="modal-head">
@@ -497,11 +500,8 @@ var ROWS = [];
 var LIVE = false;
 var LAST_SYNC = null;
 var SYNC_ERROR = null;
-var state = { tab:'overview', q:'', divFilter:'all', stFilter:'all', warnTh:14, critTh:30, /* default: warning 14 hari, kritis 30 hari */ sortKey:'age', sortDir:-1, exportRows:[], showArrivedAging:false, qaFilter:'all', tipeFilter:'all', ageDiv:'all', ovF:{div:'all', st:'all', kep:'all', tipe:'all', per:'all'}, pg:{} };
-(function(){
-  var m = /[?&]tab=([a-zA-Z]+)/.exec(location.search);
-  if(m && TABS.some(function(t){ return t.id===m[1]; })) state.tab = m[1];
-})();
+var state = { tab:'overview', filtersOpen:false, phoneTable:false, q:'', divFilter:'all', stFilter:'all', warnTh:14, critTh:30, /* default: warning 14 hari, kritis 30 hari */ sortKey:'age', sortDir:-1, exportRows:[], showArrivedAging:false, qaFilter:'all', tipeFilter:'all', ageDiv:'all', ovF:{div:'all', st:'all', kep:'all', tipe:'all', per:'all'}, pg:{} };
+
 
 /* ===== Ambang aging disimpan di perangkat (localStorage) — tidak reset saat refresh ===== */
 var TH_KEY = 'pfs-thresholds-v1';
@@ -521,6 +521,7 @@ function persistTh(){
 
 var TABS = [
   {id:'overview', label:'Overview', icon:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'},
+  {id:'follow', label:'Follow-up Center', icon:'<path d="M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h6"/>'},
   {id:'jenis',   label:'Jenis Order', icon:'<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>'},
   {id:'divisi',  label:'Per Divisi', icon:'<circle cx="9" cy="8" r="3"/><path d="M2 21v-1a6 6 0 0 1 12 0v1"/><path d="M16 4a3 3 0 0 1 0 6"/><path d="M22 21v-1a6 6 0 0 0-4-5.6"/>'},
   {id:'tipe',    label:'Tipe Order', icon:'<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><path d="M7 7h.01"/>'},
@@ -530,6 +531,10 @@ var TABS = [
   {id:'tabel',   label:'Tabel Detail', icon:'<path d="M4 4h16v16H4z"/><path d="M4 9h16"/><path d="M4 14h16"/><path d="M9 9v11"/>'}
 ];
 
+(function(){
+  var m = /[?&]tab=([a-zA-Z]+)/.exec(location.search);
+  if(m && TABS.some(function(t){ return t.id===m[1]; })) state.tab = m[1];
+})();
 var DIVI_COLORS = ['#4f46e5','#0ea5e9','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#f97316','#64748b'];
 var FLOW_COLORS = {'Menunggu PR':'#f59e0b','Menunggu Approval':'#8b5cf6','Siap Penawaran (Menunggu PO)':'#0ea5e9','PO Terbit':'#10b981'};
 /* Status Kedatangan (kolom baru di spreadsheet) */
@@ -742,9 +747,11 @@ function setRows(rows, live, err){
   var all = rows || [];
   var clean = dedupeRows(all);
   DUPDROP = all.length - clean.length;
+  if(document.getElementById('orderPanel').open) document.getElementById('orderPanel').close();
+  closeDrill();
   ROWS = clean;
   LIVE = !!(live && !err);
-  LAST_SYNC = new Date();
+  LAST_SYNC = live ? new Date() : null;
   /* validasi kualitas data setiap kali data masuk */
   DATA_ISSUES = validateData();
   updateQaPill();
@@ -807,7 +814,7 @@ async function refresh(){
       + (DATA_ISSUES.length ? ' · ⚠ '+DATA_ISSUES.length+' temuan data — cek "Kualitas Data"' : ''));
   }catch(e){
     SYNC_ERROR = String(e && e.message || e);
-    if(ROWS.length){
+    if(ROWS.length && LAST_SYNC){
       /* sudah pernah dapat data valid → PERTAHANKAN data terakhir, jangan turun ke snapshot lama */
       LIVE = false;
       updateSyncPill(SYNC_ERROR);
@@ -1312,16 +1319,152 @@ function agingPool(){
   return agingScope().filter(function(r){ return activeOrder(r) || (state.showArrivedAging && r.statusKey==='sudah'); });
 }
 
+/* Phase 1: one source for queue, order timeline and messages. */
+var follow = {query:'', stage:'all', age:'all'};
+var stages = {
+  resv:['Reservasi','Periksa penerbitan nomor reservasi','Mohon informasi nomor reservasi.'],
+  pr:['Penerbitan PR','Konfirmasi penerbitan PR','Mohon informasi progres penerbitan PR.'],
+  a1:['Approval 1','Hubungi approver pertama','Mohon bantuan untuk proses Approval 1.'],
+  a2:['Approval 2','Hubungi approver kedua','Mohon bantuan untuk proses Approval 2.'],
+  po:['Penawaran / PO','Hubungi purchasing','Mohon informasi progres penawaran dan penerbitan PO.'],
+  done:['Kedatangan','Konfirmasi jadwal pengiriman','Mohon informasi progres pengiriman dan estimasi kedatangan barang.'],
+  partial:['Sisa barang','Periksa sisa pengiriman','Sebagian barang sudah diterima. Mohon estimasi kedatangan sisanya.'],
+  unknown:['Tipe belum valid','Periksa tipe order','Mohon konfirmasi tipe order yang sesuai.']
+};
+function followStage(r){
+  if(!activeOrder(r)) return null;
+  if(r.statusKey==='sebagian') return 'partial';
+  return TIPE_LIST.includes(r.tipe) ? stuckStage(r) : 'unknown';
+}
+function queueRows(source, filters){
+  var q = filters.query.trim().toLowerCase();
+  return source.filter(function(r){
+    if(!activeOrder(r)) return false;
+    if(filters.stage!=='all' && followStage(r)!==filters.stage) return false;
+    if(filters.age!=='all' && agingClass(r)!==filters.age) return false;
+    return !q || [r.pr,r.po,r.noCapex,r.resv,r.divisi,r.jenis,r.ket,r.tipe].join(' ').toLowerCase().includes(q);
+  }).sort(function(a,b){ return (b.age ?? -1)-(a.age ?? -1); });
+}
+function orderText(r){
+  return ['Divisi: '+r.divisi, 'Tipe: '+(r.tipe||'—'), r.tgl && 'Tanggal: '+r.tgl,
+    r.resv && 'Reservasi: '+r.resv, r.noCapex && 'CAPEX: '+r.noCapex,
+    r.pr && 'PR: '+r.pr, r.po && 'PO: '+r.po, 'Barang:\n'+r.jenis,
+    activeOrder(r) && r.age!=null && 'Umur order: '+r.age+' hari',
+    'Status: '+(activeOrder(r)?stages[followStage(r)][0]:r.status)
+  ].filter(Boolean).join('\n');
+}
+function followMessage(r){
+  if(!activeOrder(r)) return '';
+  return 'Halo, mohon bantuan untuk order berikut:\n\n'+orderText(r)+'\n\n'+stages[followStage(r)][2]+' Terima kasih.';
+}
+function detailButton(k){
+  return `<button class="btn-act edit" title="Detail order" aria-label="Detail order" data-detail="${esc(k)}"><svg viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" fill="none" stroke-width="1.8"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>`;
+}
+function ageTag(r){
+  return activeOrder(r) ? `<span class="badge ${agingClass(r)}">${r.age==null?'Umur —':nf(r.age)+' hari'}</span>` : statusBadge(r);
+}
+function queueList(rows, tableMode){
+  if(!rows.length) return '<div class="empty">Tidak ada order yang sesuai. Periksa filter atau pencarian.</div>';
+  return `<div class="queue">${rows.map(function(r){
+    const k=esc(rowKey(r)), stage=stages[followStage(r)];
+    const title=r.items[0]||'Tanpa deskripsi';
+    const refs=[r.resv && 'Resv '+r.resv,r.noCapex && 'CAPEX '+r.noCapex,r.pr && 'PR '+r.pr,r.po && 'PO '+r.po].filter(Boolean);
+    return `<article class="order-line">
+      <div class="order-name"><button data-detail="${k}" title="${esc(title)}">${esc(title)}</button>
+      <small>${esc(r.tipe||'—')} ${r.items.length>1?'· +'+(r.items.length-1)+' item':''} · ${esc(refs.join(' · ')||r.tgl||'—')}</small></div>
+      <span class="badge divi">${esc(r.divisi)}</span>
+      <div class="next-step">${stage?stage[0]:esc(r.status)}<small>${stage?stage[1]:esc(r.tgl)}</small></div>
+      ${ageTag(r)}<div class="line-actions"><button class="btn link" data-detail="${k}">Detail →</button>
+      <button class="btn-act edit" aria-label="Edit order" title="Edit order" data-edit="${k}">${IC.edit}</button>
+      ${tableMode?`<button class="btn-act del" aria-label="Hapus order" data-del="${k}">${IC.trash}</button>`:''}</div>
+    </article>`;
+  }).join('')}</div>`;
+}
+function followResults(){
+  const rows=queueRows(ovRows(), follow);
+  return `<div class="split"><h3>${nf(rows.length)} order aktif</h3><span class="mini">Terlama dahulu</span></div>`+queueList(paginate('follow',rows))+pgControls('follow',rows.length);
+}
+function renderFollow(){
+  const pool=ovRows().filter(activeOrder);
+  const options=Object.keys(stages).map(function(k){return `<option value="${k}" ${follow.stage===k?'selected':''}>${stages[k][0]}</option>`;}).join('');
+  const chips=[['all','Semua'],['crit','Kritis'],['warn','Warning'],['ok','Aman'],['na','Tanpa umur']].map(function([k,label]){
+    const n=pool.filter(r=>k==='all'||agingClass(r)===k).length;
+    return `<button class="btn" data-age="${k}" aria-pressed="${follow.age===k}">${label} · ${nf(n)}</button>`;
+  }).join('');
+  return `<section class="tab-page"><div class="toolbar chips">${chips}</div><div class="card">
+    <div class="toolbar"><div class="search"><input id="followQ" type="search" aria-label="Cari order aktif" value="${esc(follow.query)}" placeholder="Cari PR, PO, barang, divisi…"></div>
+    <select class="select" id="followStage" aria-label="Kendala"><option value="all">Semua kendala</option>${options}</select>
+    <button class="btn" data-reset-follow>Reset daftar</button></div>
+    <div id="followResults">${followResults()}</div></div></section>`;
+}
+function timeline(r){
+  if(!TIPE_LIST.includes(r.tipe)) return '<p>Lengkapi tipe order untuk melihat alur.</p>';
+  const list=r.flowSteps.slice();
+  if(r.tipe==='CAPEX') list.unshift({cap:'No CAPEX',key:'cx',ok:r.hasCapex});
+  list.push({key:'done',cap:r.statusKey==='batal'?'Dibatalkan':r.statusKey==='sebagian'?'Diterima sebagian':'Kedatangan',ok:r.statusKey==='sudah'});
+  const now=followStage(r);
+  return `<ol class="journey">${list.map(function(s){
+    const current=now===s.key || (now==='partial' && s.key==='done');
+    return `<li class="${s.ok?'passed':current?'current':''}"><b>${s.ok?'✓':current?'●':'○'}</b>${s.cap}<small>${s.ok?'Lengkap':current?'Aktif':s.key==='done'&&r.statusKey==='batal'?'Batal':'—'}</small></li>`;
+  }).join('')}</ol>`;
+}
+function orderPanel(r){
+  const stage=stages[followStage(r)];
+  const fields=[['Divisi',r.divisi],['Tanggal input',r.tgl],['Keperluan',r.keperluan],['Kedatangan',r.arrivalRaw],['Reservasi',r.resv],['CAPEX',r.noCapex],['PR',r.pr],['PO',r.po]];
+  return `<div class="split"><h2 id="detailTitle">Detail Order · ${esc(r.tipe||'—')}</h2><button class="modal-close" aria-label="Tutup" data-dismiss>×</button></div>
+    <div class="detail-body"><div class="split callout"><strong>${stage?stage[1]:esc(r.status)}</strong>${ageTag(r)}</div>
+    <dl>${fields.map(([label,v],i)=>`<div><dt>${label}</dt><dd>${v&&i>=4?`<button class="copy-ref" data-copy="${esc(v)}" title="Salin ${label}">${esc(v)} <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg></button>`:esc(v||'—')}</dd></div>`).join('')}</dl>
+    <h3>Alur order</h3>${timeline(r)}<h3>Barang (${r.items.length})</h3><ul>${r.items.map(it=>`<li>${esc(it)}</li>`).join('')}</ul>
+    <h3>Keterangan</h3><p>${esc(r.ket||'Tidak ada catatan.')}</p>
+    ${stage?`<h3>Pesan follow-up</h3><textarea id="draft" aria-label="Pesan follow-up" rows="7">${esc(followMessage(r))}</textarea>
+    <div class="line-actions"><button class="btn" data-copy-draft>Salin pesan</button><button class="btn whats" data-whats>Buka WhatsApp ↗</button></div>`:''}</div>
+    <footer><span id="copyNotice" role="status"></span><button class="btn" data-copy-order>Salin detail</button><button class="btn primary" data-edit="${esc(rowKey(r))}">${IC.edit} Edit order</button></footer>`;
+}
+function openDetail(k){
+  const r=findRowByKey(k);
+  if(!r) return toast('Order tidak ditemukan. Silakan sinkron ulang.');
+  const dialog=document.getElementById('orderPanel');
+  dialog.innerHTML=orderPanel(r);
+  dialog.querySelector('[data-copy-order]').onclick=()=>copyValue(orderText(r));
+  dialog.showModal();
+}
+async function copyValue(value){
+  const notice=document.getElementById('copyNotice');
+  try { await navigator.clipboard.writeText(value); notice.textContent='Tersalin ✓'; }
+  catch(e){ window.prompt('Salin secara manual:',value); }
+}
+function metric(icon,label,n,sub,key,tone){
+  return `<button class="card metric ${tone}" data-drill="${key}"><span>${icon}${label}</span><strong>${nf(n)}</strong><small>${sub}</small></button>`;
+}
+function pct(n,total){ return total?nf(Math.round(1000*n/total)/10)+'%':'—'; }
+function agingRing(bands,total,warn){
+  let start=0;
+  const segments=bands.map(function(b){
+    const end=start+(total?b.value/total*100:0);
+    const part=`${b.color} ${start}% ${end}%`; start=end; return part;
+  });
+  return `<div class="card"><div class="split"><h3>Umur order aktif</h3><button class="text-btn" data-go="aging">Atur ambang →</button></div>
+    <div class="ring-row"><button class="age-ring" data-drill="st-notarr" style="background:${total?'conic-gradient('+segments.join(',')+')':'#edf0f6'}"><span><strong>${nf(total)}</strong>Aktif</span></button>
+    <div class="bands">${bands.map(b=>`<button data-drill="${b.drill}"><i style="background:${b.color}"></i>${esc(b.label)}<b>${nf(b.value)}</b></button>`).join('')}
+    <button data-drill="ov-warn">Warning + Kritis <b>${nf(warn)}</b></button></div></div></div>`;
+}
+function pageHeader(){
+  const tab=TABS.find(t=>t.id===state.tab);
+  const count=Object.values(state.ovF).filter(v=>v!=='all').length;
+  const title=state.tab==='overview'?'Ringkasan pengadaan':tab.label;
+  const qa=state.tab==='kualitas';
+  return `<div class="page-head"><div><h2>${title}</h2><small>${qa?'Seluruh data':nf(ovRows().length)+' dari '+nf(ROWS.length)+' order'} · ${new Date().toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'})}</small></div>
+    ${qa?'':`<button class="btn" data-filters aria-expanded="${state.filtersOpen}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/><path stroke-width="5" d="M8 4v4m8 2v4M9 16v4"/></svg>Filter${count?' ('+count+')':''}</button>`}</div>
+    ${qa?'':globalFilters()}`;
+}
+
 function renderOverview(){
   var R = ovRows();
   var total = R.length;
-  var withPO = R.filter(function(r){ return r.hasPO; }).length;
-  var noPO = R.filter(function(r){ return !r.hasPO; }).length;
   var noprC = R.filter(function(r){ return r.flowKey==='nopr'; }).length;
   var waitC = R.filter(function(r){ return r.flowKey==='wait'; }).length;
   var nopoC = R.filter(function(r){ return r.flowKey==='nopo'; }).length;
   var done = R.filter(function(r){ return r.flowKey==='done'; }).length;
-  var apprDone = R.filter(function(r){ return r.appr1 && r.appr2; }).length; /* alur: approval dulu, baru PO */
   var arrived = R.filter(function(r){ return r.statusKey==='sudah'; }).length;
   var warnCount = R.filter(function(r){ var c=agingClass(r); return c==='warn'||c==='crit'; }).length;
   var critCount = R.filter(function(r){ return agingClass(r)==='crit'; }).length;
@@ -1379,37 +1522,43 @@ function renderOverview(){
     return { label:b.label, value:n, color:b.color, drill:'ov-age:'+b.key };
   }).filter(function(b){ return b.value || b.drill!=='ov-age:na'; });
 
-  function pipeRow(label, n, color){
-    var pct = total ? Math.round(n/total*100) : 0;
-    return '<div style="margin-bottom:12px">'
-      + '<div class="hbar-label"><span>'+label+'</span><span class="hbar-val">'+nf(n)+'/'+nf(total)+' &middot; '+pct+'%</span></div>'
-      + '<div style="height:9px;border-radius:99px;background:#eef0f4;overflow:hidden"><div style="width:'+pct+'%;height:100%;background:'+color+'"></div></div>'
-      + '</div>';
+  function pipeRow(label, n, color, key){
+    return `<button class="process-line" data-drill="${key}"><span>${label}<b>${nf(n)}</b><small>${pct(n,total)}</small></span>
+      <i><i style="background:${color};width:${total?n/total*100:0}%"></i></i></button>`;
   }
-  var pipeline = pipeRow('Menunggu PR', noprC, '#f59e0b')
-    + pipeRow('Menunggu Approval 1 &amp; 2', waitC, '#8b5cf6')
-    + pipeRow('Siap Penawaran — menunggu PO', nopoC, '#0ea5e9')
-    + pipeRow('PO Terbit', done, '#10b981')
-    + pipeRow('Barang sudah datang', arrived, '#10b981');
+  var pipeline = pipeRow('Menunggu PR',noprC,'#f5a623','st-nopr')
+    + pipeRow('Menunggu approval',waitC,'#9067ef','st-wait')
+    + pipeRow('Siap penawaran · menunggu PO',nopoC,'#2c9deb','st-nopo')
+    + pipeRow('PO terbit',done,'#4b54dc','st-done');
+  var priority=queueRows(R,{query:'',stage:'all',age:'all'}).slice(0,5);
+  var summary=`<div class="metrics">
+    ${metric(IC.docs,'Total Order',total,'Semua tahap pengadaan','ov-all','all')}
+    ${metric(IC.box,'Order Aktif',notArrived.length,pct(notArrived.length,total)+' dari total order','st-notarr','active')}
+    ${metric(IC.check,'Sudah Datang',arrived,pct(arrived,total)+' dari total order','ov-arrived','received')}
+    ${metric(IC.alert,'Order Kritis',critCount,'Belum datang ≥ '+state.critTh+' hari','ov-age:crit','critical')}
+    </div><div class="grid cols-2 panels"><div class="card"><div class="split"><h3>Proses pengadaan</h3><button class="text-btn" data-go="status">Lihat alur →</button></div>${pipeline}</div>
+    ${agingRing(ageHist,notArrived.length,warnCount)}</div>
+    <div class="card priority"><div class="split"><h3>Prioritas follow-up</h3><button class="text-btn" data-go="follow">Lihat semua →</button></div>
+    <small>Order aktif terlama · maksimal 5 order</small>${queueList(priority)}</div>`;
+  return '<section class="tab-page">'+summary
+    + '<div class="grid cols-2" style="margin-top:16px">'
+    + '<div class="card"><h3>Status Kedatangan</h3>'+donut(sParts, 168)+'</div>'
+    + '<div class="card"><h3>Order per Divisi</h3>'+hbar(divBars)+'</div>'
+    + '</div>'
+    + '<div class="grid cols-2" style="margin-top:16px">'
+    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 4 6-8"/><path d="M14 7h4v4"/></svg>Tren Order per Bulan</h3>'+lineChart(trend)+'</div>'
+    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7 7 .3-5.5 4.5 2 7-6.5-4-6.5 4 2-7L2 9.3 9 8z"/></svg>Item Paling Sering Dipesan</h3>'+hbar(topItems)+'</div>'
+    + '</div>'
+    + '<div class="grid cols-2" style="margin-top:16px">'
+    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 10h18"/></svg>Distribusi Tipe Order</h3>'+hbar(tipeBars)+'</div>'
+    + '<div class="card"><h3>Kedatangan per Divisi</h3>'+arrBars+'<p class="hint">Hijau: sudah datang · Kuning: aktif. Tidak termasuk batal.</p></div></div></section>';
+}
 
-  var oldest = notArrived.filter(function(r){ return r.age != null; }).sort(function(a,b){ return b.age-a.age; }).slice(0,5);
-  var oldestHtml = oldest.length ? oldest.map(function(r){
-    var ac = agingClass(r);
-    var col = ac==='crit' ? '#ef4444' : (ac==='warn' ? '#f59e0b' : '#10b981');
-    return '<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px">'
-      + '<span class="badge" style="background:'+hexA(col,0.14)+';color:'+col+'"><span class="dot"></span>'+nf(r.age)+' hr</span>'
-      + '<div style="min-width:0;flex:1">'
-      + '<div class="mono" style="font-weight:700">PR '+(r.pr?esc(r.pr):'&mdash;')+(r.po?' &middot; PO '+esc(r.po):'')+'</div>'
-      + '<div class="mini" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(r.items[0]||'')+(r.items.length>1?' +'+(r.items.length-1)+' item':'')+'</div>'
-      + '</div>'
-      + '<span class="badge divi">'+esc(r.divisi)+'</span>'
-      + '</div>';
-  }).join('') : '<div class="empty">Semua order dalam filter ini sudah datang &#10003;</div>';
-
+function globalFilters(){
   /* ===== FILTER BAR ===== */
   var activeF = (state.ovF.div!=='all') + (state.ovF.st!=='all') + (state.ovF.kep!=='all') + (state.ovF.tipe!=='all') + (state.ovF.per!=='all');
   function sel(id, cur, opts){
-    return '<select class="select" id="'+id+'">' + opts.map(function(o){
+    return '<select aria-label="'+esc(opts[0][1])+'" class="select" id="'+id+'">' + opts.map(function(o){
       return '<option value="'+esc(o[0])+'"'+(cur===o[0]?' selected':'')+'>'+esc(o[1])+'</option>';
     }).join('') + '</select>';
   }
@@ -1421,41 +1570,14 @@ function renderOverview(){
     + sel('ovPer', state.ovF.per, [['all','Semua Periode'],['30','30 hari terakhir'],['90','90 hari terakhir'],['180','180 hari terakhir'],['ytd','Tahun ini']])
     + (activeF ? '<button class="btn" id="ovReset" title="Hapus semua filter">&#10005; Reset ('+activeF+')</button>' : '');
 
-  var filteredNote = activeF ? ' &mdash; <b>terfilter</b>' : '';
-
-  return '<section class="tab-page">'
-    + '<div class="toolbar">'
-    + '<span class="count-pill">'+nf(total)+' dari '+nf(ROWS.length)+' order'+filteredNote+' &middot; terakhir sync '+(LAST_SYNC?LAST_SYNC.toLocaleString('id-ID'):'&mdash;')+'</span>'
-    + '<span class="spacer"></span><span class="mini">klik kartu kategori / legenda / bar untuk detail order</span>'
-    + '</div>'
-    + '<div class="toolbar" style="gap:8px;flex-wrap:wrap">'+fBar+'</div>'
-    + '<div class="grid cols-6">'
-    + kpi(IC.docs, nf(total), 'Total Order', 'sesuai filter aktif', '#4f46e5', 'ov-all')
-    + kpi(IC.clock, nf(noprC), 'Menunggu PR', 'nomor PR belum keluar', '#f59e0b', 'st-nopr')
-    + kpi(IC.clock, nf(waitC), 'Menunggu Approval', 'approval 1 / 2 belum lengkap', '#8b5cf6', 'st-wait')
-    + kpi(IC.box, nf(nopoC), 'Siap Penawaran (Menunggu PO)', 'menunggu PO dari purchasing', '#0ea5e9', 'st-nopo')
-    + kpi(IC.check, nf(done), 'PO Terbit', 'PR & approval lengkap · termasuk barang yang sudah datang', '#10b981', 'st-done')
-    + kpi(IC.alert, nf(warnCount), 'Warning + Kritis', critCount+' kritis &middot; ambang '+state.warnTh+'&ndash;'+state.critTh+' hari', '#ef4444', 'ov-warn')
-    + '</div>'
-    + '<div class="grid cols-2" style="margin-top:16px">'
-    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/></svg>Status Kedatangan</h3>'+donut(sParts, 168)+'</div>'
-    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="17" y="3" width="4" height="17" rx="1"/></svg>Order per Divisi</h3>'+hbar(divBars)+'</div>'
-    + '</div>'
-    + '<div class="grid cols-2" style="margin-top:16px">'
-    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 4 6-8"/><path d="M14 7h4v4"/></svg>Tren Order per Bulan</h3>'+lineChart(trend)+'</div>'
-    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7 7 .3-5.5 4.5 2 7-6.5-4-6.5 4 2-7L2 9.3 9 8z"/></svg>Item Paling Sering Dipesan</h3>'+hbar(topItems)+'</div>'
-    + '</div>'
-    + '<div class="grid cols-2" style="margin-top:16px">'
-    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 10h18"/></svg>Distribusi Tipe Order</h3>'+hbar(tipeBars)+'</div>'
-    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>Rentang Umur Order Aktif</h3>'+hbar(ageHist)+'</div>'
-    + '</div>'
-    + '<div class="grid cols-2" style="margin-top:16px">'
-    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>Tahapan Order</h3>'+pipeline+'<p class="hint">Alur PR MANUAL: No PR &rarr; Approval &rarr; Penawaran &rarr; No PO (tanpa reservasi). Alur MO: No Reservasi &rarr; Approval &rarr; No PR &rarr; Penawaran &rarr; No PO. Alur CAPEX: No CAPEX (hasil budgeting — nomor sudah dimiliki sejak awal) &rarr; Approval &rarr; No PR &rarr; Penawaran &rarr; No PO. Persentase dihitung dari '+nf(total)+' order dalam filter aktif.</p></div>'
-    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7 7 .3-5.5 4.5 2 7-6.5-4-6.5 4 2-7L2 9.3 9 8z"/></svg>5 Order Terlama Belum Datang</h3>'+oldestHtml+'</div>'
-    + '</div>'
-    + '<div class="card" style="margin-top:16px"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>Kedatangan per Divisi</h3><div class="hbars">'+arrBars+'</div>'
-    + '<p class="hint">Hijau = sudah datang &middot; Kuning = belum/proses. Order batal tidak disertakan. Berdasarkan kolom "Status Kedatangan" di sheet.</p></div>'
-    + '</section>';
+  if(!state.filtersOpen && activeF){
+    const tags=Object.entries(state.ovF).filter(([,v])=>v!=='all').map(([k,v])=>{
+      const label=k==='per'?(v==='ytd'?'Tahun ini':v+' hari terakhir'):v;
+      return `<button class="btn" data-clear="${k}">${esc(label)} ×</button>`;
+    });
+    return `<div class="toolbar chips">${tags.join('')}<button class="text-btn" id="ovReset">Reset semua</button></div>`;
+  }
+  return `<div class="toolbar global-filters" ${state.filtersOpen?'':'hidden'}>${fBar}</div>`;
 }
 
 function renderJenis(){
@@ -1740,7 +1862,7 @@ function renderStatus(){
       + '<td>'+flowBadge(r)+'</td>'
       + '<td>'+statusBadge(r)+'</td>'
       + '<td>'+agingBadge(r)+'</td>'
-      + '<td><button class="btn-act edit" data-edit="'+esc(rowKey(r))+'" title="Edit order">'+IC.edit+'</button></td>'
+      + '<td>'+detailButton(rowKey(r))+'<button class="btn-act edit" data-edit="'+esc(rowKey(r))+'" title="Edit order">'+IC.edit+'</button></td>'
       + '</tr>';
   }).join('') : '<tr><td colspan="13"><div class="empty">Tidak ada order aktif yang menunggu PR, approval, atau PO.</div></td></tr>';
 
@@ -1873,6 +1995,7 @@ function renderAging(){
       + '<td>'+agingBadge(r)+'</td>'
       + '<td>'+(blockers.length? blockers.join(' ') : '<span class="badge ok">lengkap</span>')+'</td>'
       + '<td><div style="display:flex;gap:6px">'
+      + detailButton(k)
       + '<button class="btn-act edit" data-edit="'+esc(k)+'" title="Edit order">'+IC.edit+'</button>'
       + '<button class="btn-act del" data-del="'+esc(k)+'" title="Hapus order">'+IC.trash+'</button>'
       + '</div></td>'
@@ -2007,12 +2130,14 @@ function renderTable(){
 
   var arrow = function(k){ return state.sortKey===k ? (state.sortDir===1?' ▲':' ▼') : ''; };
 
-  var trs = paginate('tabel', rows).map(function(r){
+  var pageOrders = paginate('tabel',rows);
+  var trs = pageOrders.map(function(r){
     var ac = agingClass(r);
     var cls = ac==='crit' ? 'row-crit' : (ac==='warn' ? 'row-warn' : '');
     var items = '<ul class="cellitems">'+r.items.map(function(it){ return '<li>'+esc(it)+'</li>'; }).join('')+'</ul>';
     var k = rowKey(r);
     var actBtns = '<td><div style="display:flex;gap:6px">'
+      + detailButton(k)
       + '<button class="btn-act edit" data-edit="'+esc(k)+'" title="Edit order">'+IC.edit+'</button>'
       + '<button class="btn-act del" data-del="'+esc(k)+'" title="Hapus order">'+IC.trash+'</button>'
       + '</div></td>';
@@ -2037,7 +2162,7 @@ function renderTable(){
       + '</tr>';
   }).join('');
 
-  return '<section class="tab-page">'
+  return `<section class="tab-page ${state.phoneTable?'phone-table':''}">`
     + '<div class="toolbar">'
     + '<div class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="qInput" placeholder="Cari: PR, PO, barang, divisi…" value="'+esc(state.q)+'"></div>'
     + '<select class="select" id="divSel">'+divOpts+'</select>'
@@ -2045,7 +2170,9 @@ function renderTable(){
     + '<select class="select" id="tblTipeSel">'+'<option value="all"'+(state.tipeFilter==='all'?' selected':'')+'>Semua Tipe Order</option>'+TIPE_LIST.map(function(t){ return '<option value="'+t+'"'+(state.tipeFilter===t?' selected':'')+'>'+t+'</option>'; }).join('')+'<option value="__EMPTY__"'+(state.tipeFilter==='__EMPTY__'?' selected':'')+'>(belum diisi)</option>'+'</select>'
     + '<span class="count-pill">'+nf(rows.length)+' / '+nf(ROWS.length)+' baris</span>'
     + '</div>'
-    + '<div class="tablewrap"><table>'
+    + `<button class="btn view-switch" data-switch>${state.phoneTable?'Tampilkan kartu':'Tampilkan tabel'}</button>`
+    + '<div class="phone-orders">'+queueList(pageOrders,true)+'</div>'
+    + '<div class="tablewrap full-orders"><table>'
     + '<thead><tr>'
     + '<th class="sortable" data-k="tgl">Tanggal'+arrow('tgl')+'</th>'
     + '<th class="sortable" data-k="tipe">Tipe Order'+arrow('tipe')+'</th>'
@@ -2070,6 +2197,14 @@ function renderNav(){
   nav.innerHTML = TABS.map(function(t){
     return '<button class="tab'+(state.tab===t.id?' active':'')+'" data-tab="'+t.id+'"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg>'+t.label+'</button>';
   }).join('');
+  const dock=document.getElementById('dock');
+  const quick=['overview','follow','add','tabel','menu'];
+  dock.innerHTML=quick.map(function(id,i){
+    const t=TABS.find(t=>t.id===id);
+    const active=id===state.tab || (id==='menu' && !quick.includes(state.tab));
+    const icon=t?t.icon:id==='add'?'<path d="M12 4v16M4 12h16"/>':'<path d="M4 6h16M4 12h16M4 18h16"/>';
+    return `<button ${t?'data-go="'+id+'"':'data-'+id} class="${active?'selected':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${icon}</svg>${['Home','Follow-up','Tambah','Order','Menu'][i]}</button>`;
+  }).join('');
   /* tab aktif otomatis digulir agar terlihat (mis. setelah ganti tab) */
   var act = nav.querySelector('.tab.active');
   if(act && act.scrollIntoView){ try{ act.scrollIntoView({behavior:'smooth', inline:'nearest', block:'nearest'}); }catch(e){} }
@@ -2081,6 +2216,7 @@ function render(){
   var main = document.getElementById('main');
   var html = '';
   switch(state.tab){
+    case 'follow': html = renderFollow(); break;
     case 'jenis': html = renderJenis(); break;
     case 'divisi': html = renderDivisi(); break;
     case 'tipe': html = renderTipe(); break;
@@ -2090,7 +2226,7 @@ function render(){
     case 'tabel': html = renderTable(); break;
     default: html = renderOverview();
   }
-  main.innerHTML = html;
+  main.innerHTML = pageHeader()+html;
   bindSection();
 }
 
@@ -2183,7 +2319,8 @@ function openDrill(key){
   if(isNewCat && state.pg.drill) state.pg.drill.page = 1; /* kategori baru → mulai hal. 1 */
   var rows = spec.rows;
   if(!rows.length && state.pg.drill) state.pg.drill.count = 0; /* kategori kosong -> count jangan basi dari kategori sebelumnya */
-  var trs = rows.length ? paginate('drill', rows).map(function(r){
+  var drillPage=paginate('drill',rows);
+  var trs = rows.length ? drillPage.map(function(r){
     var ac = agingClass(r);
     var cls = ac==='crit' ? 'row-crit' : (ac==='warn' ? 'row-warn' : '');
     var k = rowKey(r);
@@ -2197,6 +2334,7 @@ function openDrill(key){
       + '<td>'+statusBadge(r)+'</td>'
       + '<td>'+agingBadge(r)+'</td>'
       + '<td><div style="display:flex;gap:6px">'
+      + detailButton(k)
       + '<button class="btn-act edit" data-edit="'+esc(k)+'" title="Edit order">'+IC.edit+'</button>'
       + '<button class="btn-act del" data-del="'+esc(k)+'" title="Hapus order">'+IC.trash+'</button>'
       + '</div></td>'
@@ -2209,7 +2347,7 @@ function openDrill(key){
   if(tEl) tEl.innerHTML = esc(spec.t)+' <span class="mini">· '+nf(rows.length)+' order</span>'+(spec.s ? ' <span class="mini">('+esc(spec.s)+')</span>' : '');
   var body = document.getElementById('drillBody');
   if(body){
-    body.innerHTML = '<div class="tablewrap"><table><thead><tr><th>Tanggal</th><th>Divisi</th><th>Reservasi / CAPEX</th><th>PR</th><th>PO</th><th>Barang</th><th>Status Kedatangan</th><th>Umur</th><th>Aksi</th></tr></thead><tbody>'+trs+'</tbody></table></div>'+pgControls('drill', rows.length);
+    body.innerHTML = '<div class="phone-orders">'+queueList(drillPage,true)+'</div><div class="tablewrap full-orders"><table><thead><tr><th>Tanggal</th><th>Divisi</th><th>Reservasi / CAPEX</th><th>PR</th><th>PO</th><th>Barang</th><th>Status Kedatangan</th><th>Umur</th><th>Aksi</th></tr></thead><tbody>'+trs+'</tbody></table></div>'+pgControls('drill', rows.length);
     /* tombol edit/hapus kini ditangani delegasi klik global (data-edit/data-del) */
   }
   var back = document.getElementById('drillBack');
@@ -2223,14 +2361,6 @@ function closeDrill(){
 
 /* ============ EVENTS ============ */
 function bindSection(){
-  var nav = document.getElementById('tabsNav');
-  Array.prototype.forEach.call(nav.querySelectorAll('.tab'), function(el){
-    el.addEventListener('click', function(){
-      state.tab = el.getAttribute('data-tab');
-      render();
-    });
-  });
-
   document.querySelectorAll('.divi-card').forEach(function(el){
     el.addEventListener('click', function(){
       state.divFilter = el.getAttribute('data-d');
@@ -2298,10 +2428,10 @@ function bindSection(){
       render();
     });
   }
-  /* filter global di tab Overview */
+  /* filter global bersama */
   [['ovDiv','div'],['ovSt','st'],['ovKep','kep'],['ovTipe','tipe'],['ovPer','per']].forEach(function(p){
     var el = document.getElementById(p[0]);
-    if(el){ el.addEventListener('change', function(){ state.ovF[p[1]] = el.value; render(); }); }
+    if(el){ el.addEventListener('change', function(){ state.ovF[p[1]] = el.value; Object.values(state.pg).forEach(pg=>pg.page=1); render(); }); }
   });
   var ovR = document.getElementById('ovReset');
   if(ovR){ ovR.addEventListener('click', function(){ state.ovF = {div:'all',st:'all',kep:'all',tipe:'all',per:'all'}; render(); }); }
@@ -2328,7 +2458,7 @@ function renderTableOnly(){
   if(state.tab==='tabel'){
     var q = document.getElementById('qInput') ? document.getElementById('qInput').value : state.q;
     state.q = q;
-    main.innerHTML = renderTable();
+    main.innerHTML = pageHeader()+renderTable();
     bindSection();
     /* fokus kembali ke input */
     var qi = document.getElementById('qInput');
@@ -2338,7 +2468,7 @@ function renderTableOnly(){
 
 /* ============ EXPORT ============ */
 function exportCSV(){
-  var rows = state.tab==='tabel' ? state.exportRows : ovRows();
+  var rows = state.tab==='tabel' ? state.exportRows : state.tab==='follow' ? queueRows(ovRows(),follow) : ovRows();
   var head = ['Tanggal','Tipe Order','Nomor Reservasi','NO CAPEX','Divisi','Nomor PR','Nomor PO','Jenis Order','Approval 1','Approval 2','Status Kedatangan','Umur (hari)','Keterangan','Keperluan Order'];
   var lines = [head.join(',')];
   rows.forEach(function(r){
@@ -2664,8 +2794,62 @@ function updateGoogleSheet(rowId, mode, values, ref){
 }
 
 /* ============ INIT ============ */
+function goToTab(tab){
+  document.getElementById('tabsNav').classList.remove('expanded');
+  state.tab=tab;
+  render();
+  window.scrollTo(0,0);
+}
+function updateFollow(){
+  if(state.pg.follow) state.pg.follow.page=1;
+  document.getElementById('followResults').innerHTML=followResults();
+}
+document.addEventListener('input',function(e){
+  if(e.target.id==='followQ'){ follow.query=e.target.value; updateFollow(); }
+});
+document.addEventListener('change',function(e){
+  if(e.target.id==='followStage'){ follow.stage=e.target.value; updateFollow(); }
+});
+const panel=document.getElementById('orderPanel');
+panel.addEventListener('click',function(e){
+  if(e.target===panel || e.target.closest('[data-dismiss]')) panel.close();
+  const copy=e.target.closest('[data-copy]');
+  if(copy) copyValue(copy.dataset.copy);
+  if(e.target.closest('[data-copy-draft]')) copyValue(document.getElementById('draft').value);
+  if(e.target.closest('[data-whats]')){
+    const text=document.getElementById('draft').value.trim();
+    if(text) window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank','noopener,noreferrer');
+  }
+});
+document.addEventListener('click',function(e){
+  const button=e.target.closest('button');
+  if(!button) return;
+  const d=button.dataset;
+  if(d.tab) goToTab(d.tab);
+  if(d.detail!==undefined) openDetail(d.detail);
+  if(d.go){
+    if(d.go==='follow' && button.closest('.priority')){
+      follow={query:'',stage:'all',age:'all'};
+      if(state.pg.follow) state.pg.follow.page=1;
+    }
+    goToTab(d.go);
+  }
+  if(d.age || d.resetFollow!==undefined){
+    if(d.age) follow.age=d.age;
+    else follow={query:'',stage:'all',age:'all'};
+    if(state.pg.follow) state.pg.follow.page=1;
+    render();
+  }
+  if(d.clear){ state.ovF[d.clear]='all'; render(); }
+  if(d.switch!==undefined){ state.phoneTable=!state.phoneTable; render(); }
+  if(d.filters!==undefined){ state.filtersOpen=!state.filtersOpen; render(); }
+  if(d.menu===undefined) document.getElementById('tabsNav').classList.remove('expanded');
+  if(d.menu!==undefined) document.getElementById('tabsNav').classList.toggle('expanded');
+  if(d.add!==undefined) openAddModal();
+});
+
 document.getElementById('refreshBtn').addEventListener('click', refresh);
-document.getElementById('qaPill').addEventListener('click', function(){ state.tab = 'kualitas'; render(); });
+document.getElementById('qaPill').addEventListener('click', function(){ goToTab('kualitas'); });
 document.getElementById('exportBtn').addEventListener('click', exportCSV);
 document.getElementById('syncBannerClose').addEventListener('click', hideSyncBanner);
 document.getElementById('addBtn').addEventListener('click', openAddModal);
@@ -2723,7 +2907,7 @@ document.addEventListener('click', function(e){
   /* aksi edit/hapus via delegasi: 1 listener utk semua tombol (termasuk drill modal),
      pengganti ribuan listener per-tombol — lebih cepat & bebas dobol-bind */
   var ed = e.target.closest('[data-edit]');
-  if(ed){ e.preventDefault(); if(ed.closest('#drillBack')) closeDrill(); openEditModal(ed.getAttribute('data-edit')); return; }
+  if(ed){ e.preventDefault(); if(panel.open){ panel.close(); closeDrill(); } if(ed.closest('#drillBack')) closeDrill(); openEditModal(ed.getAttribute('data-edit')); return; }
   var dl = e.target.closest('[data-del]');
   if(dl){ e.preventDefault(); if(dl.closest('#drillBack')) closeDrill(); confirmDelete(dl.getAttribute('data-del')); return; }
 });
@@ -2741,7 +2925,7 @@ document.addEventListener('change', function(e){
   }
 });
 document.addEventListener('keydown', function(e){
-  if(e.key==='Escape'){ closeDrill(); return; }
+  if(e.key==='Escape'){ if(panel.open) return; document.getElementById('tabsNav').classList.remove('expanded'); closeDrill(); return; }
   if(e.key==='Enter'){
     var el = e.target && e.target.closest ? e.target.closest('[data-drill]') : null;
     if(el){ e.preventDefault(); openDrill(el.getAttribute('data-drill')); }
@@ -2773,8 +2957,6 @@ document.addEventListener('keydown', function(e){
 })();
 
 /* init dengan snapshot dulu agar cepat tampil */
-var _subEl = document.querySelector('.brand .sub');
-if(_subEl) _subEl.textContent = 'Bahan & Spareparts · Sheet "' + SHEET_NAME + '"';
 setRows(loadFromSnapshot(), false, null);
 /* Sinkronisasi HANYA: (1) saat halaman dimuat/reload, (2) saat tombol Sync/Refresh ditekan,
    (3) setelah simpan/hapus agar tampilan mengikuti perubahan. Tidak ada auto-sync berkala. */

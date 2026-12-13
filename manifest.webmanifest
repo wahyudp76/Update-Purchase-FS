@@ -22,6 +22,7 @@
     { "src": "icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
   ],
   "shortcuts": [
+    { "name": "Follow-up Center", "short_name": "Follow-up", "url": "./?tab=follow" },
     {
       "name": "Aging Order",
       "short_name": "Aging",

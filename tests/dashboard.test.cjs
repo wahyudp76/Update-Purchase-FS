@@ -88,3 +88,30 @@ test('tambah, edit, hapus langsung tanpa PIN dari dashboard ke backend simulasi'
     assert.equal((await d.callScript(action,2,values,values)).action,action);
   }
 });
+test('Follow-up: hanya order aktif, urut umur lalu filter gabungan',()=>{
+  const d=dashboard();
+  d.ROWS=['Proses','Sudah','Batal','Sebagian','Belum'].map((status,i)=>({
+    ...d.normalize({...done,'Status Kedatangan':status,'Jenis Order':'Seal '+i}),age:[12,90,33,45,null][i]
+  }));
+  const rows=()=>d.queueRows(d.ovRows(),d.follow);
+  assert.deepEqual(rows().map(r=>r.age),[45,12,null]);
+  d.follow.query='SEAL'; d.follow.age='crit'; d.follow.stage='partial';
+  assert.equal(rows().length,1);
+  assert.match(d.renderFollow(),/Periksa sisa pengiriman/);
+  d.state.ovF.div='FM4';
+  assert.equal(rows().length,0);
+});
+test('timeline sesuai tipe dan pesan sesuai tahap tanpa catatan internal',()=>{
+  const d=dashboard();
+  for(const tipe of ['MO','CAPEX','PR MANUAL']){
+    const r=d.normalize({...mo,'Tipe Order':tipe,'NO CAPEX':'53','Keterangan':'internal','Jenis Order':'<script> & part'});
+    const html=d.timeline(r);
+    assert.equal(html.indexOf('No PR')<html.indexOf('Approval 1'),tipe==='PR MANUAL');
+    assert.equal(html.includes('No CAPEX'),tipe==='CAPEX');
+    assert.match(d.followMessage(r),tipe==='PR MANUAL'?/penerbitan PR/:/Approval 1/);
+    assert.doesNotMatch(d.followMessage(r),/internal/);
+    assert.doesNotMatch(d.orderPanel(r),/<script>/);
+  }
+  assert.match(d.followMessage(d.normalize(done)),/pengiriman/);
+  assert.equal(d.followMessage(d.normalize({...done,'Status Kedatangan':'Sudah'})),'');
+});

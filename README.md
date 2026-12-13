@@ -1,125 +1,48 @@
 # Monitor Order PR & PO — Purchase Dashboard
 
-Dashboard untuk memonitor order bahan & spareparts berdasarkan data Google Sheets (sheet **"Response"**).
+[Dashboard FS](https://wahyudp76.github.io/Update-Purchase-FS/) · GitHub Pages, HTML/CSS/JavaScript tanpa build. `index.html` membaca tab **Response** pada spreadsheet **Data Reservasi PR dan PO** lewat Google Visualization (GViz). `Code.gs` adalah backend terpisah untuk menulis data.
 
-- **Auto-sync**: data di-fetch langsung & otomatis dari Google Sheets setiap 5 menit (bisa dimatikan via toggle).
-- **Klik kategori → detail order (drill-down)**: semua box KPI, bar chart, legenda donut, dan step pipeline bisa diklik — muncul modal berisi daftar order dalam kategori tersebut (lengkap dengan tombol edit/hapus). Tutup dengan ×, tombol Esc, atau klik area gelap.
-- **Fitur**:
-  - **Filter global (Overview)** — dropdown Divisi, Status Kedatangan, Keperluan, Tipe Order, dan Periode (30/90/180 hari / tahun ini) di bagian atas tab Overview; seluruh KPI, chart, tabel di **semua tab** otomatis mengikuti filter aktif. Tombol **✕ Reset** mengembalikan semua.
-  - **Overview** — total order, PO dibuat, belum ada PO, approval belum lengkap, selesai, warning aging, tren bulanan, order per divisi, status, item terpopuler, **distribusi Tipe Order, rentang umur order yang belum datang, kelengkapan proses (% PO / approval / datang), dan 5 order terlama yang belum datang**.
-  - **Jenis Order** — rincian per item/barang, kategori keperluan, top item & total kuantitas.
-  - **Tipe Order** — KPI per tipe (PR MANUAL/CAPEX/OHC/MO/WBS) + jumlah yang belum diisi, donut komposisi, matriks **Tipe × Divisi** (klik untuk drill-down gabungan), daftar **CAPEX tanpa No CAPEX**, tabel CAPEX & No CAPEX, serta tabel semua baris yang memiliki No CAPEX.
-  - **Per Divisi** — kartu per divisi (klik untuk filter di Tabel Detail); mengikuti filter global.
-  - **Status & Approval** — pipeline **PR → Approval 1 → Approval 2 → PO** (sesuai alur bisnis: PR harus di-approve dulu, baru tim purchasing melakukan penawaran ke vendor dan menerbitkan PO). KPI: Approval Belum Lengkap, **Siap Penawaran (Menunggu PO)** — PR yang approval-nya sudah lengkap dan siap diproses purchasing, dan Selesai — PO Terbit.
-  - **Aging Order** — barang lama jadi *warning* (default ≥7 hari) / *kritis* (default ≥14 hari); ambang bisa **diketik angkanya** (hari) dan **tersimpan otomatis di perangkat** — tidak kembali ke default saat refresh. Tersedia filter divisi lokal + mengikuti filter global.
-  - **Tabel Detail** — filter (divisi, status, tipe order), pencarian (termasuk no CAPEX), sort kolom (termasuk Tipe Order), dan export CSV (13 kolom, termasuk Tipe Order & No CAPEX).
-  - **Paginasi semua tabel panjang** — default **10 baris/halaman**, bisa dipilih **10 / 25 / 50** (Jenis Order, Tipe Order, Status & Approval, Aging, Kualitas Data, Tabel Detail, tabel CAPEX/No CAPEX, dan modal drill-down). Ganti filter/pencarian otomatis kembali ke halaman 1; export CSV tetap mengunduh SEMUA baris hasil filter.
-  - **Kualitas Data** — deteksi otomatis kesalahan input di semua kolom (field wajib kosong, format tanggal salah, tahun mencurigakan, nilai di luar opsi form, typo keperluan/divisi dengan saran perbaikan, PR duplikat, item tanpa nama, umur ekstrem, **Tipe Order kosong/di luar opsi, CAPEX tanpa No CAPEX, No CAPEX terisi padahal tipe bukan CAPEX**). Notifikasi pill di header + toast saat sync, detail lokasi (baris sheet, kolom, nilai) + tombol edit langsung.
+## Membaca indikator
 
-## Sumber data
+Satu order = satu baris setelah deduplikasi isi identik, bukan jumlah barang atau nomor PO unik. Satu baris dapat berisi banyak item. Nomor PO yang sama bisa mencakup beberapa order.
 
-Sheet ID spreadsheet: `1F9BpVC2wrV2VIc5cJ5M5EmwlptXnnf6eafo0nMY7KFc` (sheet **"Response"**).
+| Tipe | Identitas awal wajib | Urutan proses berikutnya |
+| --- | --- | --- |
+| PR MANUAL | Nomor PR | Approval 1 → Approval 2 → Penawaran → PO |
+| MO | Nomor Reservasi | Approval 1 → Approval 2 → PR → Penawaran → PO |
+| CAPEX | NO CAPEX dari budgeting | Approval 1 → Approval 2 → PR → Penawaran → PO |
 
-### Syarat agar auto-sync berjalan
-1. Spreadsheet harus di-*share*: **Share → General access → Anyone with the link → Viewer** (minimal Viewer agar endpoint publik bisa diakses).
-2. Data dibaca real-time dari endpoint:
-   `https://docs.google.com/spreadsheets/d/<SHEET_ID>/gviz/tq?tqx=out:json&sheet=Response`
+- **Overview** dan **Status & Approval** membagi seluruh hasil filter menjadi empat tahap: menunggu PR, menunggu approval, siap penawaran, PO terbit. Urutan pemeriksaan mengikuti tipe. **PO Terbit** mensyaratkan PR, kedua approval, dan PO; bukan bukti penerimaan barang.
+- **Kartu alur per tipe** menghitung satu titik tertahan per order aktif. Barang diterima dan order batal tidak perlu ditindaklanjuti. Barang sebagian masih aktif. Setelah PO terbit, tindak lanjutnya adalah kedatangan. MO lama tanpa reservasi tetapi sudah memiliki PR atau Approval 1 tidak dianggap tertahan di reservasi.
+- **Jenis Order** menganalisis barang dan kuantitas, **Tipe Order** membandingkan mekanisme pengadaan, **Per Divisi** membandingkan PG2/FM4/OP2. Keperluan Order adalah kategori penggunaan barang, bukan tipe pengadaan.
+- Filter Overview: divisi, status kedatangan, keperluan, tipe, periode. Klik kartu atau grafik interaktif untuk daftar order. **Tabel Detail** menambahkan pencarian, filter lokal, pengurutan dan paginasi. CSV dari tab ini memuat semua halaman hasil pencarian (14 kolom); dari tab lain mengikuti filter Overview.
+- **Kualitas Data** memeriksa seluruh data, terlepas dari filter Overview. Jumlah temuan berbeda dari jumlah baris terdampak. Error, warning, dan info perlu ditinjau; misalnya umur >90 hari adalah informasi operasional, bukan otomatis kesalahan input. Tidak ada koreksi data otomatis.
 
-> Catatan: jika spreadsheet diubah menjadi private lagi, dashboard otomatis jatuh ke **snapshot offline** yang tertanam di file (data terakhir yang disimpan manual).
+### Aging Order
 
-## Cara deploy ke GitHub Pages
+Umur = hari sejak Tanggal Input Reservasi (cadangan: Timestamp), bukan lama di tahap saat ini. Default aman 0–13 hari, warning 14–29, kritis ≥30. Ubah ambang 1–365 hari di Aging Order; tersimpan di `localStorage` per perangkat. Jika ambang sama, langsung masuk kritis. Overview menjumlahkan warning dan kritis, sedangkan grafik dan tab Aging memisahkan keduanya. Umur tidak diketahui tidak dihitung aman. Filter divisi lokal Aging tidak mengubah Overview. Opsi menampilkan barang datang tidak memasukkannya ke warning/kritis.
 
-1. Push file `index.html` ini ke repo `wahyudp76/Update-Purchase-FS` (branch default).
-2. Di repo: **Settings → Pages → Source: Deploy from a branch → branch `main` / root**.
-3. Dashboard dapat diakses di `https://wahyudp76.github.io/Update-Purchase-FS/`.
+**Durasi antar tahap (opsional).** Untuk menampilkan rata-rata dan jumlah sampel pada Aging, gunakan kolom tanggal aktual `dd/mm/yyyy` berikut di Response: `Tanggal Reservasi` (MO), `Tanggal Approval 1`, `Tanggal Approval 2`, `Tanggal PR`, `Tanggal PO`, `Tanggal Kedatangan`. Awal = `Tanggal Input Reservasi`. Dashboard membaca pasangan tahap berurutan sesuai tipe dengan dua tanggal valid, tidak terbalik dan tidak di masa depan. Contoh: PR 05/10 dan PO 10/10 pada MO menghasilkan 5 hari PR → PO. Aktifkan **Tampilkan yang sudah datang** untuk menyertakan riwayat penerimaan. Tanpa pasangan valid panel disembunyikan. Kolom ini dibaca saja; tidak ada pencatatan otomatis atau pengisian mundur. Interval menuju PO mencakup proses penawaran, bukan waktu vendor secara terpisah.
 
-### Giru lokal / preview
-Cukup buka file `index.html` di browser. Jika di environment preview tanpa jaringan, dashboard menampilkan snapshot offline.
+## Data dan sinkronisasi
 
-## PWA (Progressive Web App)
+13 header utama (pemetaan berdasarkan nama, bukan urutan):
 
-Dashboard sudah dilengkapi PWA lengkap — bisa dipasang (install) di HP/desktop seperti aplikasi native:
+- `Tanggal Input Reservasi` (dd/mm/yyyy), `Divisi`, `Jenis Order` (satu item per baris), `Keperluan Order`, `Tipe Order`.
+- `Nomor Reservasi`, `Nomor PR`, `NO CAPEX`, `Nomor PO`. Kewajiban nomor awal mengikuti tabel alur.
+- `Approval 1`, `Approval 2` (Sudah/Belum), `Status Kedatangan` (Sudah/Proses/Belum), `Keterangan`. Nilai historis di luar pilihan ditampilkan saat edit. `Timestamp` opsional untuk data lama.
 
-- `manifest.webmanifest` — metadata + ikon + **App Shortcuts** (Aging Order, Status & Approval).
-- `icons/` — set ikon lengkap: `android-chrome-192/512`, `icon-512` + `icon-512-maskable` (maskable utk Android), `apple-touch-icon` (iOS), `favicon.ico` + PNG, `icon.svg`, `mstile-150x150` (Windows tile).
-- `browserconfig.xml` — konfigurasi tile Windows.
-- `sw.js` — service worker (cache app shell *stale-while-revalidate*; data spreadsheet selalu diambil live, tidak di-cache).
+Baca saat halaman dibuka, saat Sync dan setelah simpan/hapus. **Tidak ada polling lima menit.** Batas waktu baca 20 detik, tulis 30 detik. Saat gagal, tampilan mempertahankan data terakhir atau snapshot tertanam. Edit/hapus membutuhkan data live; jika lebih dari 60 detik disinkronkan ulang. Jika data berubah, tutup form dan pilih ulang setelah Sync.
 
-> Saat dibuka via GitHub Pages (HTTPS), tombol **"Install App"** muncul otomatis di header (atau menu browser → Add to Home Screen).
+**Batas privasi:** GViz harus dapat dibaca browser tanpa login. Data yang dapat dibaca publik dan snapshot yang tertanam dalam HTML tidak dilindungi kunci editor. Untuk data internal, gunakan layanan baca terautentikasi dan hilangkan snapshot sensitif sebelum publikasi. Jangan menyimpan rahasia dalam repo, URL, atau HTML.
 
-## Tambah / Edit / Hapus order (tulis balik ke spreadsheet via Google Apps Script)
+## Deployment
 
-Dashboard bisa menulis balik ke spreadsheet:
+1. **Frontend**: GitHub Pages dari `main` / root. `manifest.webmanifest`, `icons/`, `browserconfig.xml` dan `sw.js` mendukung instalasi PWA. Halaman network-first, aset cache-first, data spreadsheet tidak di-cache oleh service worker. Naikkan versi `CACHE` saat merilis perubahan. Untuk preview lokal: `python3 -m http.server 8000`. Halaman lokal tetap mengarah ke produksi; jangan uji tulis pada data asli.
+2. **Backend terpisah**: publikasi GitHub Pages tidak memperbarui Apps Script. Di proyek Apps Script yang sudah terhubung, salin `Code.gs`. Di **Project Settings → Script Properties**, buat `WRITE_KEY` berisi kunci acak panjang khusus editor. Jangan masukkan kunci ke source code. Versi 3.2 menolak semua penulisan jika properti kosong.
+3. Pilih **Deploy → Manage deployments → Edit → New version → Deploy** pada deployment yang sama agar URL tetap. Pastikan akun eksekusi hanya memiliki akses yang dibutuhkan dan batasi akses web app sesuai kebijakan organisasi. Cek GET URL deployment menunjukkan versi `3.2`. Tidak perlu menjalankan migrasi. Nonaktifkan deployment lama yang tidak lagi digunakan.
+4. Saat diminta kunci editor, isi kolom sandi dan ulangi Simpan/Hapus. Kunci tidak disimpan ke `localStorage`. Ini kontrol bersama, bukan identitas per pengguna. Backend membatasi tujuan, nama kolom dan referensi baris. Penggantian tujuan lewat parameter URL tidak didukung. Jika pindah sumber, sesuaikan `SHEET_ID`, `SHEET_NAME`, `DEFAULT_SCRIPT_URL` di frontend dan pasangan `SHEET_ID_FALLBACK`, `SHEET_NAME_FALLBACK` di backend.
 
-- Tombol **"Tambah"** (header) → form tambah order, ditulis langsung ke baris baru sheet.
-- Tombol **✏️ / 🗑️** (kolom Aksi di Tabel Detail & Aging) → edit / hapus baris.
-- **Form web mengikuti Google Form asli "Update PR & PO FS"** (urutan, tipe, opsi & field wajib):
-  - Tanggal Input Reservasi (tanggal, wajib)
-  - Divisi — dropdown: PG2, FM4, OP2 (wajib)
-  - Keperluan Order — dropdown: Kantor, Spareparts Engine, Spareparts Irrigator, Spareparts Sumur Bor, Unit inventaris, Lain - lain (wajib)
-  - Jenis Order (paragraf, wajib)
-  - Nomor PR / Nomor PO (teks, opsional)
-  - Approval 1 / Approval 2 — dropdown: Sudah, Belum
-  - Status Kedatangan — dropdown: Sudah, Proses, Belum (wajib)
-  - Keterangan (paragraf, opsional)
-  - Saat **mengedit** baris lama yang nilainya di luar daftar (mis. "Proses", "Sparepart irigator"), opsi tersebut ditambahkan otomatis agar data lama tidak hilang.
+## Pengujian
 
-**Cara kerja sinkronisasi tulis (tanpa OAuth):**
-
-1. Backend adalah **Google Apps Script web app** (`Code.gs` di repo ini) yang dijalankan sebagai akun pemilik script.
-2. Dashboard mengirim `POST` (Content-Type `text/plain` — agar lolos CORS tanpa preflight) ke URL web app, berisi `{ sheetId, sheetName, action, rowId, values }`.
-3. Script menulis ke sheet tujuan (add/edit/delete) dan membalas JSON `{ ok: true, ... }`.
-
-### Langkah deploy (sekali saja)
-
-1. Buka [script.google.com](https://script.google.com) → **New project**, tempel seluruh isi `Code.gs`.
-2. **Deploy → New deployment → Web app**:
-   - *Execute as*: **Me** (akun yang jadi Editor spreadsheet)
-   - *Who has access*: **Anyone**
-3. Salin URL **Web app** (`https://script.google.com/macros/s/XXXX/exec`).
-4. Set URL di dashboard — **sudah di-set default** di `index.html` (`DEFAULT_SCRIPT_URL`); bila ganti deployment/akun cukup override lewat param `?scriptUrl=...`.
-5. Pastikan akun pemilik script adalah **Editor** spreadsheet target.
-
-> Keamanan sederhana: isi konstanta `SECRET` di `Code.gs`, lalu kirim `secret` tambahan dari dashboard (`callScript`) bila perlu. Tanpa `SECRET`, siapa pun yang tahu URL web app bisa menulis — simpan URL hanya di `index.html` Anda.
-
-## Mengubah ID sheet
-
-Edit variabel `SHEET_ID` dan `SHEET_NAME` di bagian `CONFIG` pada `index.html`.
-
-## Kolom yang dibaca (sheet "Response")
-
-| Kolom | Keterangan |
-|---|---|
-| Timestamp | waktu submit |
-| Tanggal Input Reservasi | tanggal order (dd/mm/yyyy) |
-| Divisi | nama divisi |
-| Jenis Order | daftar barang (bisa multi-baris) |
-| Nomor PR | nomor PR |
-| Nomor PO | nomor PO |
-| Approval 1 / Approval 2 | status approval |
-| Keterangan | catatan |
-| Keperluan Order | kategori keperluan |
-| Status Kedatangan | status barang sudah/proses/belum datang |
-| Tipe Order | PR MANUAL / CAPEX / OHC / MO / WBS (opsi "RESERVASI" diubah menjadi "PR MANUAL" di Google Form) (kolom baru Okt 2026 — di ujung kanan sheet) |
-| NO CAPEX | nomor CAPEX (**angka**, mis. 17229), wajib bila tipe = CAPEX (kolom baru Okt 2026) — dashboard memvalidasi angka karena sheet hanya menyimpan nilai numerik di kolom ini |
-
-## Logika status otomatis
-
-- **Status Kedatangan** dibaca langsung dari kolom "Status Kedatangan" di sheet: nilai "Sudah"/"Datang"/"Tiba" → hijau; "Belum"/"Proses"/"Menunggu" → kuning; lainnya biru/abu.
-- **Alur proses (flow)** dihitung otomatis mengikuti alur bisnis **PR → Approval → PO (penawaran vendor) → barang datang**:
-  - **Menunggu Approval** → Approval 1 / 2 belum lengkap (PO belum wajib pada tahap ini).
-  - **Menunggu PO** → Approval lengkap, Nomor PO belum ada — **siap penawaran ke vendor oleh tim purchasing**.
-  - **Selesai** → Approval lengkap + PO sudah diterbitkan.
-- **Warning aging** → umur order ≥ 7 hari (default), **Kritis** → ≥ 14 hari.
-- **Pengecualian aging**: order dengan Status Kedatangan **"Sudah"** tidak dihitung sebagai warning/kritis dan tidak muncul di daftar Aging Order (barangnya telah tiba). Tersedia checkbox "Tampilkan yang sudah datang" untuk tetap menampilkannya. Status "Sebagian" **tetap** dihitung karena sisanya masih perlu follow-up.
-
-## Stabilitas & performa
-
-- **Anti-race sync**: refresh manual, auto-sync, dan refresh setelah simpan tidak bisa berjalan bersamaan.
-- **Timeout jaringan**: baca sheet 20 dtk, tulis Apps Script 30 dtk — koneksi menggantung tidak lagi mengunci tombol/pill sync.
-- **Data tahan banting**: bila sync gagal setelah data pernah masuk, data terakhir tetap ditampilkan (tidak diganti snapshot lama); banner + tombol "Coba lagi" muncul.
-- **Proteksi tulis**: sebelum edit/hapus, bila data >60 detik otomatis di-sync ulang dan baris diverifikasi — mencegah menulis ke baris yang salah.
-- **Dedupe cerdas**: baris duplikat dibuang, tetapi baris yang hanya berbeda Status Kedatangan tetap dihitung.
-- **Hemat baterai**: auto-sync dihentikan saat tab di-background; sync langsung saat tab kembali terlihat dan data sudah stale >5 menit.
-- **Pencarian di-debounce** (160 ms) dan formatter angka di-cache.
-- **Service worker tahan gagal**: satu aset gagal di-precache tidak menggagalkan update SW; cache key network-first diperbaiki.
+`node --test` (Node.js 20+, tanpa dependensi). Pengujian memakai data simulasi dan snapshot lokal tanpa memanggil spreadsheet. Untuk uji integrasi tulis, pakai spreadsheet salinan dan deployment Apps Script pengujian.

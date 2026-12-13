@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Monitor Order PR &amp; PO — Purchase Dashboard</title>
-  <meta name="description" content="Dashboard monitor order bahan & spareparts: status PR/PO, approval, dan peringatan aging order. Auto-sync dari Google Sheets.">
+  <meta name="description" content="Dashboard monitor order bahan & spareparts: status PR/PO, approval, dan peringatan aging order. Sinkronisasi dari Google Sheets.">
   <meta name="theme-color" content="#1f267a">
 
   <!-- PWA -->
@@ -346,7 +346,7 @@ tr.row-crit:hover{background:#ffeded!important}
     </div>
     <div class="header-actions">
       <span class="sync-pill" id="syncPill"><span class="dot load" id="syncDot"></span><span id="syncText">Memuat…</span></span>
-      <button class="sync-pill" id="qaPill" style="display:none;cursor:pointer;font-weight:700">⚠ <span id="qaCount">0</span> masalah data</button>
+      <button class="sync-pill" id="qaPill" style="display:none;cursor:pointer;font-weight:700">⚠ <span id="qaCount">0</span> temuan data</button>
       <button class="btn" id="refreshBtn" title="Ambil data terbaru dari spreadsheet">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
         Refresh
@@ -447,6 +447,9 @@ tr.row-crit:hover{background:#ffeded!important}
         </div>
         <div><label class="f-label">Keterangan</label><textarea class="f-textarea" id="fKet" style="min-height:64px" placeholder="opsional"></textarea></div>
       </div>
+      <label id="writeAuth" hidden style="padding:12px 20px">Kunci editor
+        <input class="f-input" type="password" id="writeKey" autocomplete="off" placeholder="Kunci akses tulis">
+      </label>
       <div class="modal-foot">
         <button class="btn-sm gh" id="modalCancel" type="button">Batal</button>
         <button class="btn-sm prim" id="modalSave" type="button">Simpan</button>
@@ -470,24 +473,10 @@ tr.row-crit:hover{background:#ffeded!important}
 (function(){
 'use strict';
 /* ============ CONFIG ============ */
-/* Bisa di-override via URL: ?sheetId=ID_FILE&sheet=NamaSheet (untuk tes cepat).
-   7 Nov 2026: pindah ke spreadsheet baru "Data Reservasi PR dan PO" (tanpa kolom Timestamp). */
-var CFG = (function(){
-  try {
-    var p = new URLSearchParams(location.search);
-    return {
-      id: (p.get('sheetId') || p.get('sid') || '1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0'),
-      sheet: (p.get('sheet') || 'Response'),
-      gid: p.get('gid')
-    };
-  } catch(e) {
-    return { id:'1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0', sheet:'Response', gid:null };
-  }
-})();
-var SHEET_ID = CFG.id;
-var SHEET_NAME = CFG.sheet;
-var GVURL = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/gviz/tq?tqx=out:json'
-  + (CFG.gid ? ('&gid=' + encodeURIComponent(CFG.gid)) : ('&sheet=' + encodeURIComponent(SHEET_NAME)));
+/* Sumber baca dan tujuan tulis harus sama; jangan terima override dari tautan. */
+var SHEET_ID = '1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0';
+var SHEET_NAME = 'Response';
+var GVURL = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/gviz/tq?tqx=out:json&sheet=' + encodeURIComponent(SHEET_NAME);
 
 /* Snapshot offline (fallback saat gagal load / tanpa jaringan) — diperbarui 11 Nov 2026 dari sheet "Data Reservasi PR dan PO" (123 baris)
    Kolom: Timestamp, Tanggal, Divisi, Jenis Order, PR, PO, Approval1, Approval2, Keterangan, Keperluan, Status Kedatangan */
@@ -497,7 +486,9 @@ var SNAPSHOT = [["","23/09/2026","OP2","- SELANG DOUBLE (LPG & OXYGEN) W/NEPEL;W
 function dedupeRows(rows){
   var seen = {};
   return (rows || []).filter(function(r){
-    var sig = [r.ts, r.tgl, r.divisi, r.resv, r.pr, r.po, r.a1, r.a2, r.ket, r.jenis, r.keperluan, r.status, r.arrivalRaw, r.tipe, r.noCapex].join('\u0001');
+    var sig = JSON.stringify(r.raw, function(key, value){
+      return key==='No Row ID' ? undefined : value;
+    });
     if(seen[sig]) return false;
     seen[sig] = true;
     return true;
@@ -543,16 +534,16 @@ var TABS = [
 ];
 
 var DIVI_COLORS = ['#4f46e5','#0ea5e9','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#f97316','#64748b'];
-var FLOW_COLORS = {'Menunggu PR':'#f59e0b','Menunggu Approval':'#8b5cf6','Siap Penawaran (Menunggu PO)':'#0ea5e9','Selesai — PO Terbit':'#10b981'};
+var FLOW_COLORS = {'Menunggu PR':'#f59e0b','Menunggu Approval':'#8b5cf6','Siap Penawaran (Menunggu PO)':'#0ea5e9','PO Terbit':'#10b981'};
 /* Status Kedatangan (kolom baru di spreadsheet) */
 function arrivalInfo(v){
   var s = String(v==null?'':v).trim();
   var low = s.toLowerCase();
   if(!s) return { label:'Belum Diisi', key:'kosong', color:'#64748b', raw:'' };
-  if(/(sudah|datang|tiba|sampai|received|diterima|arrived)/.test(low)) return { label:'Sudah', key:'sudah', color:'#10b981', raw:s };
   if(/(batal|cancel)/.test(low)) return { label:s, key:'batal', color:'#ef4444', raw:s };
   if(/(sebagian|partial)/.test(low)) return { label:'Sebagian', key:'sebagian', color:'#8b5cf6', raw:s };
   if(/(belum|proses|menunggu|pending|diproses|dalam perjalanan|on ?going|otw)/.test(low)) return { label:s, key:'proses', color:'#f59e0b', raw:s };
+  if(/(sudah|datang|tiba|sampai|received|diterima|arrived)/.test(low)) return { label:'Sudah', key:'sudah', color:'#10b981', raw:s };
   return { label:s, key:'lain', color:'#0ea5e9', raw:s };
 }
 
@@ -577,7 +568,8 @@ function daysAgo(d){
 function isOK(v){
   var s = String(v==null?'':v).toLowerCase();
   if(!s) return false;
-  return /ok|approve|approved|setuju|yes|sudah|selesai|done|agree/.test(s);
+  return !/\b(belum|tidak|not|disagree|disapproved|unapproved)\b/.test(s) &&
+    /\b(ok|approve|approved|setuju|disetujui|yes|sudah|selesai|done|agree)\b/.test(s);
 }
 function parseItems(txt){
   if(!txt) return [];
@@ -666,13 +658,13 @@ function normalize(raw){
     if(!hasPR)       { flow = 'Menunggu PR'; flowKey = 'nopr'; }
     else if(!appr)   { flow = 'Menunggu Approval'; flowKey = 'wait'; }
     else if(!hasPO)  { flow = 'Siap Penawaran (Menunggu PO)'; flowKey = 'nopo'; }
-    else             { flow = 'Selesai — PO Terbit'; flowKey = 'done'; }
+    else             { flow = 'PO Terbit'; flowKey = 'done'; }
   } else {
     /* MO & CAPEX: approval dulu, nomor PR keluar setelah approval */
     if(!appr)        { flow = 'Menunggu Approval'; flowKey = 'wait'; }
     else if(!hasPR)  { flow = 'Menunggu PR'; flowKey = 'nopr'; }
     else if(!hasPO)  { flow = 'Siap Penawaran (Menunggu PO)'; flowKey = 'nopo'; }
-    else             { flow = 'Selesai — PO Terbit'; flowKey = 'done'; }
+    else             { flow = 'PO Terbit'; flowKey = 'done'; }
   }
   var progress = flowSteps.filter(function(s){ return s.ok; }).length;
   var arr = arrivalInfo(arrivalRaw);
@@ -802,7 +794,7 @@ function bindRetryLink(){
   if(rl) rl.addEventListener('click', function(){ hideSyncBanner(); refresh(); });
 }
 async function refresh(){
-  if(SYNC_BUSY) return; /* anti-race: klik manual + auto-sync + refresh setelah simpan */
+  if(SYNC_BUSY) return; /* anti-race: klik manual + refresh setelah simpan */
   SYNC_BUSY = true;
   var btn = document.getElementById('refreshBtn');
   var dot = document.getElementById('syncDot'); dot.className='dot load';
@@ -815,7 +807,7 @@ async function refresh(){
     SYNC_ERROR = null;
     setRows(rows, true, null);
     toast('Sinkron sukses · '+ROWS.length+' baris'+ (DUPDROP>0?', '+DUPDROP+' duplikat diabaikan':'') +' · '+timeStr(LAST_SYNC)
-      + (DATA_ISSUES.length ? ' · ⚠ '+DATA_ISSUES.length+' masalah data — cek "Kualitas Data"' : ''));
+      + (DATA_ISSUES.length ? ' · ⚠ '+DATA_ISSUES.length+' temuan data — cek "Kualitas Data"' : ''));
   }catch(e){
     SYNC_ERROR = String(e && e.message || e);
     if(ROWS.length){
@@ -856,38 +848,51 @@ function hideSyncBanner(){
 }
 
 /* ============ WRITE-BACK via Google Apps Script ============ */
-/* URL web app Apps Script. Set lewat konstanta di bawah ATAU param URL:
-   ?scriptUrl=https://script.google.com/macros/s/XXXX/exec */
+/* Tujuan tetap, bukan parameter URL. */
 var DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxvSPofaWIN1YkIp8tRxxmHmy2kzfkxOoirdXH7lWcRLZKzGDiA0Lz9Oe3ySaJheJf4/exec';
-var SCRIPT_URL = (function(){
-  try{ return new URLSearchParams(location.search).get('scriptUrl') || DEFAULT_SCRIPT_URL; }catch(e){ return DEFAULT_SCRIPT_URL; }
-})();
-
+var SCRIPT_URL = DEFAULT_SCRIPT_URL;
 function scriptConfigured(){ return !!SCRIPT_URL; }
-function scriptHint(){
-  return 'URL Apps Script belum diset. Lihat cara deploy di README, lalu isi variabel SCRIPT_URL '
-    + 'di index.html ATAU buka dashboard dengan param ?scriptUrl=https://script.google.com/macros/s/.../exec';
-}
+function scriptHint(){ return 'Isi DEFAULT_SCRIPT_URL di index.html sesuai README.'; }
 
 function callScript(action, rowId, values, ref){
   if(!SCRIPT_URL){
     return Promise.reject(new Error(scriptHint()));
   }
+  var input = document.getElementById('writeKey');
+  var secret = input.value;
+  input.value = '';
   return fetchWithTimeout(SCRIPT_URL, {
     method:'POST',
     /* text/plain wajib: membuat request jadi "simple request" (tanpa preflight CORS) */
     headers:{ 'Content-Type':'text/plain;charset=utf-8' },
-    body: JSON.stringify({ sheetId: SHEET_ID, sheetName: SHEET_NAME, action: action, rowId: rowId, values: values || {}, ref: ref || null })
+    body: JSON.stringify({ secret:secret, sheetId: SHEET_ID, sheetName: SHEET_NAME, action: action, rowId: rowId, values: values || {}, ref: ref || null })
   }, 30000, 'Server Apps Script tidak merespons (30 dtk)').then(function(r){ return r.text(); }).then(function(t){
     var j = null;
     try{ j = JSON.parse(t); }catch(e){ throw new Error('Respons bukan JSON: ' + String(t).slice(0,140)); }
     if(j && j.ok) return j;
+    if(j && j.code==='AUTH_REQUIRED'){
+      document.getElementById('writeAuth').hidden = false;
+      input.focus();
+    }
     throw new Error((j && j.error) ? j.error : 'Gagal (tanpa pesan dari server)');
   });
 }
 
 /* ============ DERIVED ============ */
+function activeOrder(r){ return r.statusKey!=='sudah' && r.statusKey!=='batal'; }
+function warningRange(){
+  return state.warnTh===state.critTh ? 'Tidak ada rentang warning' : state.warnTh+'–'+(state.critTh-1)+' hari';
+}
+function ageBands(){
+  return [
+    {key:'ok', label:'Aman · < '+state.warnTh+' hari', color:'#10b981'},
+    {key:'warn', label:'Warning · '+warningRange(), color:'#f59e0b'},
+    {key:'crit', label:'Kritis · ≥ '+state.critTh+' hari', color:'#ef4444'},
+    {key:'na', label:'Umur tidak diketahui', color:'#64748b'}
+  ];
+}
 function agingClass(r){
+  if(r.statusKey==='batal') return 'cancelled';
   /* barang sudah datang → bukan aging/warning lagi */
   if(r.statusKey==='sudah') return 'arrived';
   if(r.age == null) return 'na';
@@ -897,7 +902,7 @@ function agingClass(r){
 }
 function agingBadge(r){
   var cls = agingClass(r);
-  if(cls==='arrived') return '<span class="badge ok"><span class="dot"></span>'+(r.age!=null? r.age+' hr · ' : '')+'selesai</span>';
+  if(cls==='arrived' || cls==='cancelled') return statusBadge(r);
   if(cls==='crit') return '<span class="badge crit"><span class="dot"></span>'+r.age+' hr · kritis</span>';
   if(cls==='warn') return '<span class="badge warn"><span class="dot"></span>'+r.age+' hr · warning</span>';
   if(cls==='na')  return '<span class="badge na">—</span>';
@@ -1103,7 +1108,7 @@ function validateData(){
   var issues = [];
   var byPr = {};
   ROWS.forEach(function(r){ if(r.pr) byPr[r.pr] = (byPr[r.pr]||0)+1; });
-  var nowYr = new Date().getFullYear();
+  var today = new Date();
   ROWS.forEach(function(r, idx){
     var sheetRow = (r.raw && r.raw['No Row ID']) ? String(r.raw['No Row ID']) : String(idx + 2);
     function add(kolom, level, pesan, saran, nilai){
@@ -1114,8 +1119,7 @@ function validateData(){
     if(!r.tgl){ add('Tanggal Input Reservasi','error','Tanggal kosong (wajib diisi)','Isi dengan format dd/mm/yyyy, mis. 05/10/2026',''); }
     else if(!parseDMY(r.tgl)){ add('Tanggal Input Reservasi','error','Format tanggal tidak dikenali: "'+r.tgl+'"','Gunakan dd/mm/yyyy', r.tgl); }
     else if(r.date){
-      if(r.date.getFullYear() < nowYr) add('Tanggal Input Reservasi','warn','Tahun '+r.date.getFullYear()+' — tahun lalu / kemungkinan typo (umur order '+(r.age!=null?r.age:'?')+' hari)','Periksa apakah maksudnya tahun '+nowYr+' — edit tanggalnya', r.tgl);
-      if(r.date.getTime() - Date.now() > 30*86400000) add('Tanggal Input Reservasi','warn','Tanggal di masa depan ('+r.tgl+')','Periksa kembali tanggal input', r.tgl);
+      if(r.date > today) add('Tanggal Input Reservasi','warn','Tanggal di masa depan ('+r.tgl+')','Periksa kembali tanggal input', r.tgl);
     }
     /* Divisi (wajib, dropdown) */
     if(!r.divisi || r.divisi === 'Tanpa Divisi'){ add('Divisi','error','Divisi kosong (wajib)','Pilih: PG2 / FM4 / OP2',''); }
@@ -1142,7 +1146,9 @@ function validateData(){
       });
     }
     /* Nomor PR — wajar kosong di awal alur (belum terbit) */
-    if(!r.pr){ add('Nomor PR','info','Nomor PR belum terbit','Wajar bila order masih di awal alur (reservasi / approval budget). Isi lewat Edit setelah PR keluar',''); }
+    if(!r.pr){
+      if(r.tipe==='PR MANUAL') add('Nomor PR','error','PR MANUAL tanpa nomor PR','Lengkapi nomor PR awal','');
+    }
     else {
       if(byPr[r.pr] > 1) add('Nomor PR','warn','PR "'+r.pr+'" dipakai di '+byPr[r.pr]+' baris (duplikat?)','Pastikan bukan input ganda; bedakan nomor PR bila memang order berbeda', r.pr);
       if(!/^\d+$/.test(r.pr)) add('Nomor PR','info','Nomor PR mengandung non-angka: "'+r.pr+'"','Nomor PR biasanya berupa angka', r.pr);
@@ -1204,9 +1210,11 @@ function validateData(){
     if(r.po && (!r.appr1 || !r.appr2)){
       add('Approval','warn','Nomor PO terisi tetapi approval 1/2 belum lengkap','Dalam semua alur (PR MANUAL/MO/CAPEX), approval harus lengkap sebelum penawaran & PO — periksa kembali', r.po);
     }
+    if(r.appr2 && !r.appr1) add('Approval 2','warn','Approval 2 tanpa Approval 1','Periksa urutan persetujuan',r.a2);
+    if(r.statusKey==='sudah' && !r.hasPO) add('Status Kedatangan','warn','Barang diterima tanpa nomor PO','Periksa nomor PO dan status penerimaan',r.arrivalRaw);
     /* Umur ekstrem */
-    if(r.age != null && r.age > 90 && r.statusKey !== 'sudah'){
-      add('Umur Order','warn','Umur order '+r.age+' hari & belum datang','Periksa tanggal order atau perbarui status kedatangannya', r.age + ' hari');
+    if(r.age != null && r.age > 90 && activeOrder(r)){
+      add('Umur Order','info','Umur order '+r.age+' hari & belum datang','Periksa tanggal order atau perbarui status kedatangannya', r.age + ' hari');
     }
     /* Timestamp */
   });
@@ -1226,7 +1234,7 @@ function updateQaPill(){
     var hasErr = DATA_ISSUES.some(function(i){ return i.level === 'error'; });
     p.style.display = 'inline-flex';
     document.getElementById('qaCount').textContent = nf(n);
-    p.title = n + ' masalah data terdeteksi (' + (hasErr ? 'ada kolom wajib yang rusak' : 'peringatan ringan') + ') — klik untuk melihat detail & lokasi kesalahan';
+    p.title = n + ' temuan data terdeteksi (' + (hasErr ? 'ada kolom wajib yang rusak' : 'peringatan ringan') + ') — klik untuk melihat detail & lokasi kesalahan';
     p.style.borderColor = hasErr ? '#ef4444' : '#f59e0b';
     p.style.color = hasErr ? '#b91c1c' : '#92400e';
     p.style.background = hasErr ? '#fef2f2' : '#fffbeb';
@@ -1311,7 +1319,7 @@ function agingScope(){
   return scoped;
 }
 function agingPool(){
-  return agingScope().filter(function(r){ return state.showArrivedAging || r.statusKey !== 'sudah'; });
+  return agingScope().filter(function(r){ return activeOrder(r) || (state.showArrivedAging && r.statusKey==='sudah'); });
 }
 
 function renderOverview(){
@@ -1345,7 +1353,7 @@ function renderOverview(){
 
   /* kedatangan per divisi */
   var arrByDiv = Object.keys(byD).map(function(d){
-    var rs = R.filter(function(r){ return r.divisi===d; });
+    var rs = R.filter(function(r){ return r.divisi===d && r.statusKey!=='batal'; });
     var arrivedD = rs.filter(function(r){ return r.statusKey==='sudah'; }).length;
     return { label:d, value:rs.length, arrived:arrivedD, color:divisiColor(d) };
   });
@@ -1375,18 +1383,11 @@ function renderOverview(){
     return { label:t, value:byTipe[t], color:TIPE_COLORS[t] || '#94a3b8', drill:'tipe:'+t };
   });
 
-  var buckets = [
-    {label:'0-6 hr (aman)', max:6, color:'#10b981'},
-    {label:'7-13 hr (warning)', max:13, color:'#f59e0b'},
-    {label:'14-29 hr (kritis)', max:29, color:'#ef4444'},
-    {label:'30+ hr (sangat lama)', max:Infinity, color:'#7f1d1d'}
-  ];
-  var notArrived = R.filter(function(r){ return r.statusKey !== 'sudah'; });
-  var ageHist = buckets.map(function(b, i){
-    var lo = i === 0 ? -1 : buckets[i-1].max;
-    var n = notArrived.filter(function(r){ return r.age != null && r.age > lo && r.age <= b.max; }).length;
-    return { label:b.label, value:n, color:b.color };
-  });
+  var notArrived = R.filter(activeOrder);
+  var ageHist = ageBands().map(function(b){
+    var n = notArrived.filter(function(r){ return agingClass(r)===b.key; }).length;
+    return { label:b.label, value:n, color:b.color, drill:'ov-age:'+b.key };
+  }).filter(function(b){ return b.value || b.drill!=='ov-age:na'; });
 
   function pipeRow(label, n, color){
     var pct = total ? Math.round(n/total*100) : 0;
@@ -1398,7 +1399,7 @@ function renderOverview(){
   var pipeline = pipeRow('Menunggu PR', noprC, '#f59e0b')
     + pipeRow('Menunggu Approval 1 &amp; 2', waitC, '#8b5cf6')
     + pipeRow('Siap Penawaran — menunggu PO', nopoC, '#0ea5e9')
-    + pipeRow('Selesai — PO terbit', done, '#10b981')
+    + pipeRow('PO Terbit', done, '#10b981')
     + pipeRow('Barang sudah datang', arrived, '#10b981');
 
   var oldest = notArrived.filter(function(r){ return r.age != null; }).sort(function(a,b){ return b.age-a.age; }).slice(0,5);
@@ -1443,8 +1444,8 @@ function renderOverview(){
     + kpi(IC.clock, nf(noprC), 'Menunggu PR', 'nomor PR belum keluar', '#f59e0b', 'st-nopr')
     + kpi(IC.clock, nf(waitC), 'Menunggu Approval', 'approval 1 / 2 belum lengkap', '#8b5cf6', 'st-wait')
     + kpi(IC.box, nf(nopoC), 'Siap Penawaran (Menunggu PO)', 'menunggu PO dari purchasing', '#0ea5e9', 'st-nopo')
-    + kpi(IC.check, nf(done), 'Selesai — PO Terbit', 'PR & approval lengkap, PO terbit', '#10b981', 'st-done')
-    + kpi(IC.alert, nf(warnCount), 'Warning Aging', critCount+' kritis &middot; ambang '+state.warnTh+'&ndash;'+state.critTh+' hari', '#ef4444', 'ov-warn')
+    + kpi(IC.check, nf(done), 'PO Terbit', 'PR & approval lengkap · termasuk barang yang sudah datang', '#10b981', 'st-done')
+    + kpi(IC.alert, nf(warnCount), 'Warning + Kritis', critCount+' kritis &middot; ambang '+state.warnTh+'&ndash;'+state.critTh+' hari', '#ef4444', 'ov-warn')
     + '</div>'
     + '<div class="grid cols-2" style="margin-top:16px">'
     + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/></svg>Status Kedatangan</h3>'+donut(sParts, 168)+'</div>'
@@ -1456,14 +1457,14 @@ function renderOverview(){
     + '</div>'
     + '<div class="grid cols-2" style="margin-top:16px">'
     + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 10h18"/></svg>Distribusi Tipe Order</h3>'+hbar(tipeBars)+'</div>'
-    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>Rentang Umur Order (belum datang)</h3>'+hbar(ageHist)+'</div>'
+    + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>Rentang Umur Order Aktif</h3>'+hbar(ageHist)+'</div>'
     + '</div>'
     + '<div class="grid cols-2" style="margin-top:16px">'
     + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>Tahapan Order</h3>'+pipeline+'<p class="hint">Alur PR MANUAL: No PR &rarr; Approval &rarr; Penawaran &rarr; No PO (tanpa reservasi). Alur MO: No Reservasi &rarr; Approval &rarr; No PR &rarr; Penawaran &rarr; No PO. Alur CAPEX: No CAPEX (hasil budgeting — nomor sudah dimiliki sejak awal) &rarr; Approval &rarr; No PR &rarr; Penawaran &rarr; No PO. Persentase dihitung dari '+nf(total)+' order dalam filter aktif.</p></div>'
     + '<div class="card"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7 7 .3-5.5 4.5 2 7-6.5-4-6.5 4 2-7L2 9.3 9 8z"/></svg>5 Order Terlama Belum Datang</h3>'+oldestHtml+'</div>'
     + '</div>'
     + '<div class="card" style="margin-top:16px"><h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>Kedatangan per Divisi</h3><div class="hbars">'+arrBars+'</div>'
-    + '<p class="hint">Hijau = sudah datang &middot; Kuning = belum/proses. Berdasarkan kolom "Status Kedatangan" di sheet.</p></div>'
+    + '<p class="hint">Hijau = sudah datang &middot; Kuning = belum/proses. Order batal tidak disertakan. Berdasarkan kolom "Status Kedatangan" di sheet.</p></div>'
     + '</section>';
 }
 
@@ -1522,11 +1523,11 @@ function renderTipe(){
     return (r.tipe||'') === state.tipeFilter;
   });
   var tipe = function(r){ return r.tipe || ''; };
-  var tCount = {}, tArrived = {}, tPO = {}, tAging = {};
+  var tCount = {}, tArrived = {}, tPO = {};
   var filled = 0, capexTanpaNo = [], noCapex = [];
   rows.forEach(function(r){
     var t = tipe(r);
-    if(t){ filled++; tCount[t]=(tCount[t]||0)+1; if(r.statusKey==='sudah') tArrived[t]=(tArrived[t]||0)+1; if(r.hasPO) tPO[t]=(tPO[t]||0)+1; if(r.age!=null){ tAging[t]=(tAging[t]||0)+r.age; } }
+    if(t){ filled++; tCount[t]=(tCount[t]||0)+1; if(r.statusKey==='sudah') tArrived[t]=(tArrived[t]||0)+1; if(r.hasPO) tPO[t]=(tPO[t]||0)+1; }
     if(t==='CAPEX' && !r.noCapex) capexTanpaNo.push(r);
     if(r.noCapex) noCapex.push(r);
   });
@@ -1535,7 +1536,7 @@ function renderTipe(){
     var n = tCount[t]||0;
     var pct = rows.length ? Math.round(n/rows.length*100) : 0;
     var desc = pct+'% dari order';
-    if(n){ var arr = tArrived[t]||0; var po = tPO[t]||0; var ag = tAging[t]||0;
+    if(n){ var arr = tArrived[t]||0; var po = tPO[t]||0;
       desc += ' &middot; '+arr+' datang &middot; '+po+' PO'; }
     return kpi(IC.tag, nf(n), t, desc, TIPE_COLORS[t], 'tipe:'+t);
   }).join('');
@@ -1664,8 +1665,8 @@ function renderDivisi(){
     var rs = SRC.filter(function(r){ return r.divisi===d; });
     var po = rs.filter(function(r){ return r.hasPO; }).length;
     var arrived = rs.filter(function(r){ return r.statusKey==='sudah'; }).length;
-    var notArrived = rs.filter(function(r){ return r.statusKey!=='sudah'; }).length;
-    var ages = rs.map(function(r){ return r.age; }).filter(function(a){ return a!=null; });
+    var notArrived = rs.filter(activeOrder).length;
+    var ages = rs.filter(activeOrder).map(function(r){ return r.age; }).filter(function(a){ return a!=null; });
     var avg = ages.length ? Math.round(ages.reduce(function(a,b){return a+b;},0)/ages.length) : 0;
     var color = divisiColor(d);
     return '<div class="card divi-card" data-d="'+esc(d)+'">'
@@ -1674,7 +1675,7 @@ function renderDivisi(){
       + '<div class="m"><div class="t">PO dibuat</div><div class="v">'+nf(po)+'</div></div>'
       + '<div class="m"><div class="t">Sudah datang</div><div class="v" style="color:#10b981">'+nf(arrived)+'</div></div>'
       + '<div class="m"><div class="t">Belum datang</div><div class="v" style="color:#f59e0b">'+nf(notArrived)+'</div></div>'
-      + '<div class="m"><div class="t">Rata² umur</div><div class="v">'+nf(avg)+' hr</div></div>'
+      + '<div class="m"><div class="t">Rata² umur aktif</div><div class="v">'+(ages.length?nf(avg)+' hr':'—')+'</div></div>'
       + '</div>'
       + '</div>';
   }).join('');
@@ -1696,7 +1697,8 @@ function divisiStatusBars(list, SRC){
   list.forEach(function(d){
     var rs = SRC.filter(function(r){ return r.divisi===d; });
     var arrived = rs.filter(function(r){ return r.statusKey==='sudah'; }).length;
-    var notArrived = rs.length - arrived;
+    var notArrived = rs.filter(activeOrder).length;
+    var cancelled = rs.length - arrived - notArrived;
     var tot = rs.length || 1;
     html += '<div style="margin-bottom:12px"><div class="hbar-label"><span>'+esc(d)+'</span><span class="hbar-val">'+nf(rs.length)+'</span></div>';
     html += '<div style="display:flex;height:9px;border-radius:99px;overflow:hidden;gap:2px;background:#eef0f4">';
@@ -1706,6 +1708,7 @@ function divisiStatusBars(list, SRC){
       + '<div style="display:flex;gap:12px;margin-top:5px;font-size:11px;color:var(--muted)">'
       + '<span><span style="color:#10b981">●</span> Sudah datang '+arrived+'</span>'
       + '<span><span style="color:#f59e0b">●</span> Belum datang '+notArrived+'</span>'
+      + (cancelled ? '<span>Batal '+cancelled+'</span>' : '')
       + '</div></div>';
   });
   html += '</div>';
@@ -1720,11 +1723,11 @@ function renderStatus(){
   var nopo = R0.filter(function(r){ return r.flowKey==='nopo'; }).length;
   var done = R0.filter(function(r){ return r.flowKey==='done'; }).length;
   var arrived = R0.filter(function(r){ return r.statusKey==='sudah'; }).length;
-  var notArrived = R0.filter(function(r){ return r.statusKey!=='sudah'; }).length;
+  var notArrived = R0.filter(activeOrder).length;
   var total = R0.length;
 
   /* baris yang perlu perhatian: belum selesai (menunggu PR / approval / penawaran) */
-  var pending = R0.filter(function(r){ return r.flowKey!=='done'; }).slice().sort(function(a,b){ return (b.age||0)-(a.age||0); });
+  var pending = R0.filter(function(r){ return activeOrder(r) && r.flowKey!=='done'; }).slice().sort(function(a,b){ return (b.age||0)-(a.age||0); });
 
   var pendingRows = pending.length ? paginate('status', pending).map(function(r){
     var ac = agingClass(r);
@@ -1733,10 +1736,7 @@ function renderStatus(){
       ? '<span class="badge" style="background:'+hexA(TIPE_COLORS[r.tipe]||'#94a3b8',0.14)+';color:'+(TIPE_COLORS[r.tipe]||'#94a3b8')+'"><span class="dot"></span>'+esc(r.tipe)+'</span>'
       : '<span class="mini">—</span>';
     /* sel PO kontekstual per tahap alur */
-    var poCell = r.po ? esc(r.po) : (
-      !r.hasPR ? '<span class="badge" style="background:#f59e0b22;color:#f59e0b">menunggu PR</span>' :
-      (!(r.appr1&&r.appr2) ? '<span class="badge" style="background:#8b5cf622;color:#8b5cf6">menunggu approval</span>' :
-      '<span class="badge" style="background:#0ea5e922;color:#0ea5e9">siap penawaran</span>'));
+    var poCell = r.po ? esc(r.po) : flowBadge(r);
     return '<tr class="'+cls+'">'
       + '<td class="mono">'+(r.tgl?esc(r.tgl):'—')+'</td>'
       + '<td>'+tipeBadge+'</td>'
@@ -1752,12 +1752,12 @@ function renderStatus(){
       + '<td>'+agingBadge(r)+'</td>'
       + '<td><button class="btn-act edit" data-edit="'+esc(rowKey(r))+'" title="Edit order">'+IC.edit+'</button></td>'
       + '</tr>';
-  }).join('') : '<tr><td colspan="13"><div class="empty">Semua order sudah selesai — PR & approval lengkap, PO terbit ✓</div></td></tr>';
+  }).join('') : '<tr><td colspan="13"><div class="empty">Tidak ada order aktif yang menunggu PR, approval, atau PO.</div></td></tr>';
 
   /* STEPPER GANDA — alur berbeda per tipe, konvergen di PR -> penawaran -> PO */
   /* STEPPER: jumlah order yang TERHENTI di tiap tahap (bukan kumulatif) */
   function stepBar(steps, gtot){
-    if(!gtot) return '<div class="empty">Tidak ada order aktif tipe ini — semua sudah selesai (barang telah datang) atau belum ada order</div>';
+    if(!gtot) return '<div class="empty">Tidak ada order aktif tipe ini — tidak ada yang perlu ditindaklanjuti</div>';
     return '<div class="stepper">' + steps.map(function(s){
       var n = s.n || 0;
       var pct = Math.round(n/gtot*100);
@@ -1768,10 +1768,9 @@ function renderStatus(){
     }).join('') + '</div>';
   }
   /* Order yang barangnya SUDAH DATANG tidak masuk kartu alur proses (prosesnya selesai) */
-  var aktif = function(r){ return r.statusKey !== 'sudah'; };
-  var Rpr = R0.filter(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && aktif(r); }); /* PR MANUAL */
-  var Rmo = R0.filter(function(r){ return r.tipe==='MO' && aktif(r); });
-  var Rcx = R0.filter(function(r){ return r.tipe==='CAPEX' && aktif(r); });
+  var Rpr = R0.filter(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && activeOrder(r); }); /* PR MANUAL */
+  var Rmo = R0.filter(function(r){ return r.tipe==='MO' && activeOrder(r); });
+  var Rcx = R0.filter(function(r){ return r.tipe==='CAPEX' && activeOrder(r); });
   var stk = function(rows, st){ return rows.filter(function(r){ return stuckStage(r)===st; }).length; };
   var stPr = stepBar([
     {cap:'Terhenti: No PR',             n:stk(Rpr,'pr'),   color:'#f59e0b', drill:'st-pr-pr',   stuck:true},
@@ -1797,31 +1796,64 @@ function renderStatus(){
   ], Rcx.length);
 
   return '<section class="tab-page">'
-    + '<div class="toolbar"><span class="count-pill">'+nf(total)+' order · '+nf(pending.length)+' perlu tindak lanjut (menunggu PR / approval / penawaran)</span><span class="spacer"></span><span class="mini">Status Kedatangan: '+nf(arrived)+' sudah · '+nf(notArrived)+' belum</span></div>'
+    + '<div class="toolbar"><span class="count-pill">'+nf(total)+' order · '+nf(pending.length)+' perlu tindak lanjut (menunggu PR / approval / penawaran)</span><span class="spacer"></span><span class="mini">Status Kedatangan: '+nf(arrived)+' sudah · '+nf(notArrived)+' belum · '+nf(total-arrived-notArrived)+' batal</span></div>'
     + '<div class="card" style="margin-bottom:16px">'
     + '<h3><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>Alur Proses — PR MANUAL</h3>'+stPr
     + '<h3 style="margin-top:16px"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Alur Proses — MO</h3>'+stMo
     + '<h3 style="margin-top:16px"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 4 6-8"/><path d="M14 7h4v4"/></svg>Alur Proses — CAPEX</h3>'+stCx
-    + '<p class="hint">PR MANUAL: tanpa nomor reservasi &rarr; <b>No PR</b> &rarr; Approval 1 &rarr; Approval 2 &rarr; Penawaran &rarr; <b>No PO</b>. MO: <b>No Reservasi</b> &rarr; Approval 1 &rarr; Approval 2 &rarr; <b>No PR</b> &rarr; Penawaran &rarr; <b>No PO</b>. CAPEX: <b>No CAPEX</b> (nomor hasil budgeting — sudah dimiliki sejak awal, bukan tahapan yang ditunggu) &rarr; Approval 1 &rarr; Approval 2 &rarr; <b>No PR</b> &rarr; Penawaran &rarr; <b>No PO</b>. <b>Angka tiap tahap = jumlah order yang saat ini TERHENTI di tahap tersebut</b> — setiap order hanya dihitung di satu tahap (tempatnya macet sekarang), jadi totalnya = seluruh order tipe itu <b>yang barangnya belum datang</b>. Order yang <b>barangnya sudah datang</b> tidak dihitung dalam kartu alur (prosesnya dianggap selesai). Kartu hijau = tidak ada order yang macet di tahap tersebut. Klik angka untuk melihat order-nya.</p></div>'
+    + '<p class="hint">PR MANUAL: tanpa nomor reservasi &rarr; <b>No PR</b> &rarr; Approval 1 &rarr; Approval 2 &rarr; Penawaran &rarr; <b>No PO</b>. MO: <b>No Reservasi</b> &rarr; Approval 1 &rarr; Approval 2 &rarr; <b>No PR</b> &rarr; Penawaran &rarr; <b>No PO</b>. CAPEX: <b>No CAPEX</b> (nomor hasil budgeting — sudah dimiliki sejak awal, bukan tahapan yang ditunggu) &rarr; Approval 1 &rarr; Approval 2 &rarr; <b>No PR</b> &rarr; Penawaran &rarr; <b>No PO</b>. <b>Angka tiap tahap = jumlah order yang saat ini TERHENTI di tahap tersebut</b> — setiap order hanya dihitung di satu tahap (tempatnya macet sekarang), jadi totalnya = seluruh order tipe itu <b>yang barangnya belum datang</b>. Order batal dan barang yang sudah datang tidak masuk kartu alur. Kartu hijau = tidak ada order yang macet di tahap tersebut. Klik angka untuk melihat order-nya.</p></div>'
     + '<div class="grid cols-2" style="margin-bottom:16px">'
     + kpi(IC.clock, nf(nopr), 'Menunggu PR', 'nomor PR belum keluar', '#f59e0b', 'st-nopr')
     + kpi(IC.clock, nf(wait), 'Menunggu Approval', 'approval 1 / 2 belum lengkap — sama dgn Overview', '#8b5cf6', 'st-wait')
     + kpi(IC.box, nf(nopo), 'Siap Penawaran (Menunggu PO)', 'menunggu PO dari purchasing', '#0ea5e9', 'st-nopo')
-    + kpi(IC.check, nf(done), 'Selesai — PO Terbit', 'PR & approval lengkap, PO terbit', '#10b981', 'st-done')
+    + kpi(IC.check, nf(done), 'PO Terbit', 'PR & approval lengkap · termasuk barang yang sudah datang', '#10b981', 'st-done')
     + '</div>'
     + '<div class="grid cols-2" style="margin-bottom:16px">'
     + kpi(IC.check, nf(arrived), 'Sudah Datang', 'Status Kedatangan = Sudah', '#10b981', 'st-arr')
-    + kpi(IC.clock, nf(notArrived), 'Belum Datang', 'Status Kedatangan belum/proses', '#f59e0b', 'st-notarr')
+    + kpi(IC.clock, nf(notArrived), 'Belum Datang', 'Order aktif · tidak termasuk batal', '#f59e0b', 'st-notarr')
     + '</div>'
     + '<div class="card"><h3>⚠ Order Perlu Tindak Lanjut (Menunggu PR / Approval / Penawaran)</h3><div class="tablewrap"><table><thead><tr><th>Tanggal</th><th>Tipe Order</th><th>Divisi</th><th>Barang (Deskripsi Order)</th><th>Reservasi / CAPEX</th><th>No PR</th><th>No PO</th><th>Approval 1</th><th>Approval 2</th><th>Alur</th><th>Status Kedatangan</th><th>Umur</th><th>Aksi</th></tr></thead><tbody>'+pendingRows+'</tbody></table></div>'+pgControls('status', pending.length)+'</div>'
     + '</section>';
 }
 
+/* Tanggal aktual opsional dari sheet. Jangan menebak waktu dari status saat ini. */
+function stageDurations(r){
+  if(TIPE_FORM.indexOf(r.tipe)<0) return [];
+  var steps = ['Input'].concat(r.flowSteps.map(function(step){
+    return {resv:'Reservasi',pr:'PR',a1:'Approval 1',a2:'Approval 2',po:'PO'}[step.key];
+  }), ['Kedatangan']);
+  var durations = [];
+  var previous = parseDMY(r.tgl);
+  steps.slice(1).forEach(function(name, i){
+    var date = parseDMY(r.raw['Tanggal '+name]);
+    if(previous && date && date >= previous && date <= new Date()){
+      durations.push({label:steps[i]+' → '+name, days:Math.round((date-previous)/86400000)});
+    }
+    previous = date;
+  });
+  return durations;
+}
+function renderStageDurations(pool){
+  var groups = new Map();
+  pool.forEach(function(r){
+    stageDurations(r).forEach(function(d){
+      var g = groups.get(d.label) || {sum:0,count:0};
+      g.count++; g.sum+=d.days;
+      groups.set(d.label,g);
+    });
+  });
+  if(!groups.size) return '';
+  var rows = Array.from(groups, function(entry){
+    var g = entry[1];
+    return '<tr><td>'+esc(entry[0])+'</td><td>'+nf(g.count)+'</td><td>'+nf(g.sum/g.count)+'</td></tr>';
+  });
+  return '<div class="card"><h3>Durasi antar tahap</h3><p class="hint">Berdasarkan daftar Aging dan pasangan tanggal aktual yang lengkap. Centang barang datang untuk menyertakan histori.</p><table><thead><tr><th>Tahap</th><th>Order</th><th>Rata-rata (hari)</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
+}
 function renderAging(){
   /* Order dengan Status Kedatangan "Sudah" tidak masuk perhitungan aging/warning (barang telah tiba) */
   var scope = agingScope();
   var pool = agingPool();
-  var excluded = scope.length - pool.length;
+  var arrivedCount = scope.filter(function(r){ return r.statusKey==='sudah'; }).length;
   var sorted = pool.slice().sort(function(a,b){ return (b.age||0)-(a.age||0); });
   var crit = pool.filter(function(r){ return agingClass(r)==='crit'; }).length;
   var warn = pool.filter(function(r){ return agingClass(r)==='warn'; }).length;
@@ -1832,12 +1864,14 @@ function renderAging(){
     var cls = ac==='crit' ? 'row-crit' : (ac==='warn' ? 'row-warn' : '');
     /* blocker mengikuti urutan alur per tipe */
     var blockers = [];
-    if(r.flowKey==='nopr') blockers.push('<span class="badge" style="background:#f59e0b22;color:#f59e0b">menunggu No PR'+(r.tipe==='PR MANUAL'?' (order baru — langsung PR)':' (setelah approval)')+'</span>');
-    if(r.flowKey==='wait'){
+    if(!activeOrder(r)) blockers.push('—');
+    else if(r.flowKey==='done') blockers.push('<span class="badge warn">Menunggu kedatangan</span>');
+    else if(r.flowKey==='nopr') blockers.push('<span class="badge" style="background:#f59e0b22;color:#f59e0b">menunggu No PR'+(r.tipe==='PR MANUAL'?' (order baru — langsung PR)':' (setelah approval)')+'</span>');
+    else if(r.flowKey==='wait'){
       if(!r.appr1) blockers.push('<span class="badge appr-no">appr.1 belum</span>');
       if(!r.appr2) blockers.push('<span class="badge appr-no">appr.2 belum</span>');
     }
-    if(r.flowKey==='nopo') blockers.push('<span class="badge" style="background:#0ea5e922;color:#0ea5e9">siap penawaran — menunggu PO</span>');
+    else if(r.flowKey==='nopo') blockers.push('<span class="badge" style="background:#0ea5e922;color:#0ea5e9">siap penawaran — menunggu PO</span>');
     var k = rowKey(r);
     return '<tr class="'+cls+'">'
       + '<td class="mono">'+(r.tgl?esc(r.tgl):'—')+'</td>'
@@ -1858,19 +1892,20 @@ function renderAging(){
   return '<section class="tab-page">'
     + '<div class="toolbar">'
     + '<div class="range-wrap"><label for="warnNum">Ambang warning:</label><input type="number" id="warnNum" class="num-in" min="1" max="365" step="1" value="'+state.warnTh+'" title="Ketik jumlah hari"><span class="mini">hari</span><label for="critNum">Ambang kritis:</label><input type="number" id="critNum" class="num-in" min="1" max="365" step="1" value="'+state.critTh+'" title="Ketik jumlah hari"><span class="mini">hari</span></div>'
-    + '<label class="sync-pill wrap-on" style="cursor:pointer" title="Order yang barangnya sudah datang disembunyikan dari daftar aging"><input type="checkbox" id="showArrivedChk"'+(state.showArrivedAging?' checked':'')+' style="accent-color:#10b981"> Tampilkan yang sudah datang ('+nf(excluded)+')</label>'
+    + '<label class="sync-pill wrap-on" style="cursor:pointer" title="Order yang barangnya sudah datang disembunyikan dari daftar aging"><input type="checkbox" id="showArrivedChk"'+(state.showArrivedAging?' checked':'')+' style="accent-color:#10b981"> Tampilkan yang sudah datang ('+nf(arrivedCount)+')</label>'
     + '<select class="select" id="ageDivFilter"><option value="all"'+(state.ageDiv==='all'?' selected':'')+'>Semua Divisi</option>'
     + divisiList().map(function(d){ return '<option value="'+esc(d)+'"'+(state.ageDiv===d?' selected':'')+'>'+esc(d)+'</option>'; }).join('')
     + '</select>'
     + '</div>'
     + '<div class="grid cols-3" style="margin-bottom:16px">'
     + kpi(IC.alert, nf(crit), 'Kritis', 'umur ≥ '+state.critTh+' hari — segera follow-up', '#ef4444', 'ag-crit')
-    + kpi(IC.clock, nf(warn), 'Warning', 'umur ≥ '+state.warnTh+' hari', '#f59e0b', 'ag-warn')
+    + kpi(IC.clock, nf(warn), 'Warning', warningRange(), '#f59e0b', 'ag-warn')
     + kpi(IC.check, nf(ok), 'Aman', 'umur < '+state.warnTh+' hari', '#10b981', 'ag-ok')
-    + kpi(IC.box, nf(excluded), 'Sudah Datang', 'tidak dihitung aging — barang telah tiba', '#0ea5e9', 'ag-arr')
+    + kpi(IC.box, nf(arrivedCount), 'Sudah Datang', 'tidak dihitung aging — barang telah tiba', '#0ea5e9', 'ag-arr')
     + '</div>'
+    + renderStageDurations(pool)
     + '<div class="card"><h3>Daftar Order Berdasarkan Umur (terlama dulu)</h3><div class="tablewrap"><table><thead><tr><th>Tanggal</th><th>Divisi</th><th>Reservasi / CAPEX</th><th>PR</th><th>PO</th><th>Barang</th><th>Umur</th><th>Blocker</th><th>Aksi</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+pgControls('aging', sorted.length)
-    + '<p class="hint">Baris diurutkan dari umur terlama. Order dengan Status Kedatangan <b>Sudah</b> tidak dihitung sebagai warning/kritis karena barangnya telah tiba ('+nf(excluded)+' order dikecualikan) — centang "Tampilkan yang sudah datang" untuk melihatnya. Order lama ditandai kuning (warning) / merah (kritis); kolom "Blocker" menunjukkan alasan belum selesai (menunggu PR / approval / penawaran).</p></div>'
+    + '<p class="hint">Baris diurutkan dari umur terlama. Order dengan Status Kedatangan <b>Sudah</b> tidak dihitung sebagai warning/kritis karena barangnya telah tiba ('+nf(arrivedCount)+' order dikecualikan) — centang "Tampilkan yang sudah datang" untuk melihatnya. Order lama ditandai kuning (warning) / merah (kritis); kolom "Blocker" menunjukkan alasan belum selesai (menunggu PR / approval / penawaran / kedatangan). Umur dihitung sejak input, bukan durasi tahap saat ini. Order batal tidak disertakan.</p></div>'
     + '</section>';
 }
 
@@ -1903,7 +1938,7 @@ function renderKualitas(){
   } else if(!iss.length){
     rowsHtml = '<tr><td colspan="10"><div class="empty">✓ Semua data bersih — tidak ada kesalahan terdeteksi pada '+nf(ROWS.length)+' baris</div></td></tr>';
   } else if(!list.length){
-    rowsHtml = '<tr><td colspan="10"><div class="empty">Tidak ada masalah pada level ini</div></td></tr>';
+    rowsHtml = '<tr><td colspan="10"><div class="empty">Tidak ada temuan pada level ini</div></td></tr>';
   } else {
     rowsHtml = paginate('kualitas', list).map(function(i){
       return '<tr>'
@@ -1923,7 +1958,7 @@ function renderKualitas(){
 
   return '<section class="tab-page">'
     + '<div class="toolbar">'
-    + '<span class="count-pill">'+nf(iss.length)+' masalah pada '+nf(nAff)+' dari '+nf(ROWS.length)+' baris</span>'
+    + '<span class="count-pill">'+nf(iss.length)+' temuan pada '+nf(nAff)+' dari '+nf(ROWS.length)+' baris</span>'
     + '<span class="spacer"></span>'+chips
     + '</div>'
     + '<div class="grid cols-4" style="margin-bottom:16px">'
@@ -1932,8 +1967,8 @@ function renderKualitas(){
     + kpi(IC.docs, nf(infos), 'Info', 'perlu diperhatikan', '#0ea5e9')
     + kpi(IC.check, nf(cleanRows), 'Baris Bersih', 'dari '+nf(ROWS.length)+' baris order', '#10b981')
     + '</div>'
-    + '<div class="card"><h3>Detail Kesalahan Input per Kolom</h3><div class="tablewrap"><table><thead><tr><th>Lokasi</th><th>Tanggal</th><th>Divisi</th><th>PR</th><th>PO</th><th>Kolom</th><th>Nilai</th><th>Level</th><th>Masalah &amp; Saran Perbaikan</th><th>Aksi</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div>'+pgControls('kualitas', list.length)
-    + '<p class="hint">Validasi mengacu pada struktur Google Form asli (field wajib &amp; daftar opsi resmi). <b>Error</b> = kolom wajib kosong/rusak · <b>Warning</b> = kemungkinan salah input (typo, duplikat, tahun salah) · <b>Info</b> = perlu diperhatikan. Klik ✏️ untuk memperbaiki langsung dari web — perubahan tersimpan ke spreadsheet.</p></div>'
+    + '<div class="card"><h3>Detail Temuan per Kolom</h3><div class="tablewrap"><table><thead><tr><th>Lokasi</th><th>Tanggal</th><th>Divisi</th><th>PR</th><th>PO</th><th>Kolom</th><th>Nilai</th><th>Level</th><th>Masalah &amp; Saran Perbaikan</th><th>Aksi</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div>'+pgControls('kualitas', list.length)
+    + '<p class="hint">Cakupan: seluruh data, tanpa filter Overview. Satu baris dapat memiliki beberapa temuan. Validasi mengacu pada struktur Google Form asli (field wajib &amp; daftar opsi resmi). <b>Error</b> = kolom wajib kosong/rusak · <b>Warning</b> = kemungkinan salah input (typo, duplikat, tanggal salah) · <b>Info</b> = perlu diperhatikan. Klik ✏️ untuk memperbaiki langsung dari web — perubahan tersimpan ke spreadsheet.</p></div>'
     + '</section>';
 }
 
@@ -2076,38 +2111,42 @@ function drillSpec(key){
   var byPool = function(f){ return agingPool().filter(f).slice().sort(function(a,b){ return (b.age||0)-(a.age||0); }); };
   var byScope = function(f){ return agingScope().filter(f).slice().sort(function(a,b){ return (b.age||0)-(a.age||0); }); };
   var k = String(key || '');
+  if(k.indexOf('ov-age:')===0){
+    var band = ageBands().find(function(b){ return b.key===k.slice(7); });
+    if(band) return {t:band.label, c:band.color, rows:byAge(function(r){ return agingClass(r)===band.key; })};
+  }
   if(k==='ov-all')      return {t:'Semua Order',                 c:'#4f46e5', rows:byAge(function(r){ return true; })};
   if(k==='ov-po')       return {t:'PO Dibuat',                   c:'#0ea5e9', rows:byAge(function(r){ return r.hasPO; })};
   if(k==='ov-nopo')     return {t:'Belum Ada PO',     s:'nomor PO belum dibuat',            c:'#ef4444', rows:byAge(function(r){ return !r.hasPO; })};
   if(k==='ov-arrived')  return {t:'Sudah Datang',                c:'#10b981', rows:byAge(function(r){ return r.statusKey==='sudah'; })};
-  if(k==='ov-warn')     return {t:'Warning Aging',               c:'#ef4444', rows:byAge(function(r){ var c2=agingClass(r); return c2==='warn' || c2==='crit'; })};
+  if(k==='ov-warn')     return {t:'Warning + Kritis',               c:'#ef4444', rows:byAge(function(r){ var c2=agingClass(r); return c2==='warn' || c2==='crit'; })};
   if(k==='ag-crit')     return {t:'Aging Kritis',  s:'umur ≥ '+state.critTh+' hari · belum datang', c:'#ef4444', rows:byPool(function(r){ return agingClass(r)==='crit'; })};
-  if(k==='ag-warn')     return {t:'Aging Warning', s:'umur ≥ '+state.warnTh+' hari · belum datang', c:'#f59e0b', rows:byPool(function(r){ return agingClass(r)==='warn'; })};
+  if(k==='ag-warn')     return {t:'Aging Warning', s:warningRange()+' · belum datang', c:'#f59e0b', rows:byPool(function(r){ return agingClass(r)==='warn'; })};
   if(k==='ag-ok')       return {t:'Aman',          s:'umur < '+state.warnTh+' hari · belum datang', c:'#10b981', rows:byPool(function(r){ return agingClass(r)==='ok'; })};
   if(k==='ag-arr')      return {t:'Sudah Datang',  s:'tidak dihitung aging — barang telah tiba',    c:'#0ea5e9', rows:byScope(function(r){ return r.statusKey==='sudah'; })};
   if(k==='st-nopr')     return {t:'Menunggu PR', s:'nomor PR belum keluar (PR MANUAL: order baru · MO/CAPEX: menunggu setelah approval)', c:'#f59e0b', rows:byAge(function(r){ return r.flowKey==='nopr'; })};
-  if(k==='st-done')     return {t:'Selesai — PO Terbit', s:'PR & approval lengkap, PO terbit', c:'#10b981', rows:byAge(function(r){ return r.flowKey==='done'; })};
+  if(k==='st-done')     return {t:'PO Terbit', s:'PR & approval lengkap · termasuk barang yang sudah datang', c:'#10b981', rows:byAge(function(r){ return r.flowKey==='done'; })};
   if(k==='st-wait')     return {t:'Menunggu Approval', s:'approval 1 / 2 belum lengkap', c:'#8b5cf6', rows:byAge(function(r){ return r.flowKey==='wait'; })};
   if(k==='st-nopo')     return {t:'Siap Penawaran (Menunggu PO)', s:'siap penawaran vendor — menunggu PO dari purchasing', c:'#0ea5e9', rows:byAge(function(r){ return r.flowKey==='nopo'; })};
   /* stepper: order yang TERHENTI di tiap tahap (st = stuck stage) — per tipe */
-  if(k==='st-pr-pr')    return {t:'PR MANUAL · Terhenti di No PR', s:'order baru — nomor PR belum keluar (PR MANUAL langsung ke PR, tanpa reservasi)', c:'#f59e0b', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='pr'; })};
-  if(k==='st-pr-a1')    return {t:'PR MANUAL · Terhenti di Approval 1', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='a1'; })};
-  if(k==='st-pr-a2')    return {t:'PR MANUAL · Terhenti di Approval 2', s:'approval 1 sudah — approval 2 belum', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='a2'; })};
-  if(k==='st-pr-po')    return {t:'PR MANUAL · Terhenti di No PO (Penawaran)', s:'approval lengkap — menunggu PO dari purchasing', c:'#0ea5e9', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='po'; })};
-  if(k==='st-pr-done')  return {t:'PR MANUAL · PO Terbit — Menunggu Barang Datang', s:'PO sudah terbit — tinggal menunggu barang datang', c:'#10b981', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='done'; })};
-  if(k==='st-mo-resv')  return {t:'MO · Terhenti di No Reservasi', s:'nomor reservasi belum keluar', c:'#f59e0b', rows:byAge(function(r){ return r.tipe==='MO' && r.statusKey!=='sudah' && stuckStage(r)==='resv'; })};
-  if(k==='st-mo-a1')    return {t:'MO · Terhenti di Approval 1', s:'punya reservasi — approval 1 belum', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe==='MO' && r.statusKey!=='sudah' && stuckStage(r)==='a1'; })};
-  if(k==='st-mo-a2')    return {t:'MO · Terhenti di Approval 2', s:'approval 1 sudah — approval 2 belum', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe==='MO' && r.statusKey!=='sudah' && stuckStage(r)==='a2'; })};
-  if(k==='st-mo-pr')    return {t:'MO · Terhenti di No PR', s:'approval lengkap — nomor PR belum keluar', c:'#f59e0b', rows:byAge(function(r){ return r.tipe==='MO' && r.statusKey!=='sudah' && stuckStage(r)==='pr'; })};
-  if(k==='st-mo-po')    return {t:'MO · Terhenti di No PO (Penawaran)', s:'approval & PR lengkap — menunggu PO dari purchasing', c:'#0ea5e9', rows:byAge(function(r){ return r.tipe==='MO' && r.statusKey!=='sudah' && stuckStage(r)==='po'; })};
-  if(k==='st-mo-done')  return {t:'MO · PO Terbit — Menunggu Barang Datang', s:'PO sudah terbit — tinggal menunggu barang datang', c:'#10b981', rows:byAge(function(r){ return r.tipe==='MO' && r.statusKey!=='sudah' && stuckStage(r)==='done'; })};
-  if(k==='st-cx-a1')    return {t:'CAPEX · Terhenti di Approval 1', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe==='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='a1'; })};
-  if(k==='st-cx-a2')    return {t:'CAPEX · Terhenti di Approval 2', s:'approval 1 sudah — approval 2 belum', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe==='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='a2'; })};
-  if(k==='st-cx-pr')    return {t:'CAPEX · Terhenti di No PR', s:'approval sudah lengkap — nomor PR belum keluar', c:'#f59e0b', rows:byAge(function(r){ return r.tipe==='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='pr'; })};
-  if(k==='st-cx-po')    return {t:'CAPEX · Terhenti di No PO (Penawaran)', s:'approval & PR lengkap — menunggu PO dari purchasing', c:'#0ea5e9', rows:byAge(function(r){ return r.tipe==='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='po'; })};
-  if(k==='st-cx-done')  return {t:'CAPEX · PO Terbit — Menunggu Barang Datang', s:'PO sudah terbit — tinggal menunggu barang datang', c:'#10b981', rows:byAge(function(r){ return r.tipe==='CAPEX' && r.statusKey!=='sudah' && stuckStage(r)==='done'; })};
+  if(k==='st-pr-pr')    return {t:'PR MANUAL · Terhenti di No PR', s:'order baru — nomor PR belum keluar (PR MANUAL langsung ke PR, tanpa reservasi)', c:'#f59e0b', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && activeOrder(r) && stuckStage(r)==='pr'; })};
+  if(k==='st-pr-a1')    return {t:'PR MANUAL · Terhenti di Approval 1', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && activeOrder(r) && stuckStage(r)==='a1'; })};
+  if(k==='st-pr-a2')    return {t:'PR MANUAL · Terhenti di Approval 2', s:'approval 1 sudah — approval 2 belum', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && activeOrder(r) && stuckStage(r)==='a2'; })};
+  if(k==='st-pr-po')    return {t:'PR MANUAL · Terhenti di No PO (Penawaran)', s:'approval lengkap — menunggu PO dari purchasing', c:'#0ea5e9', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && activeOrder(r) && stuckStage(r)==='po'; })};
+  if(k==='st-pr-done')  return {t:'PR MANUAL · PO Terbit — Menunggu Barang Datang', s:'PO sudah terbit — tinggal menunggu barang datang', c:'#10b981', rows:byAge(function(r){ return r.tipe!=='MO' && r.tipe!=='CAPEX' && activeOrder(r) && stuckStage(r)==='done'; })};
+  if(k==='st-mo-resv')  return {t:'MO · Terhenti di No Reservasi', s:'nomor reservasi belum keluar', c:'#f59e0b', rows:byAge(function(r){ return r.tipe==='MO' && activeOrder(r) && stuckStage(r)==='resv'; })};
+  if(k==='st-mo-a1')    return {t:'MO · Terhenti di Approval 1', s:'punya reservasi — approval 1 belum', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe==='MO' && activeOrder(r) && stuckStage(r)==='a1'; })};
+  if(k==='st-mo-a2')    return {t:'MO · Terhenti di Approval 2', s:'approval 1 sudah — approval 2 belum', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe==='MO' && activeOrder(r) && stuckStage(r)==='a2'; })};
+  if(k==='st-mo-pr')    return {t:'MO · Terhenti di No PR', s:'approval lengkap — nomor PR belum keluar', c:'#f59e0b', rows:byAge(function(r){ return r.tipe==='MO' && activeOrder(r) && stuckStage(r)==='pr'; })};
+  if(k==='st-mo-po')    return {t:'MO · Terhenti di No PO (Penawaran)', s:'approval & PR lengkap — menunggu PO dari purchasing', c:'#0ea5e9', rows:byAge(function(r){ return r.tipe==='MO' && activeOrder(r) && stuckStage(r)==='po'; })};
+  if(k==='st-mo-done')  return {t:'MO · PO Terbit — Menunggu Barang Datang', s:'PO sudah terbit — tinggal menunggu barang datang', c:'#10b981', rows:byAge(function(r){ return r.tipe==='MO' && activeOrder(r) && stuckStage(r)==='done'; })};
+  if(k==='st-cx-a1')    return {t:'CAPEX · Terhenti di Approval 1', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe==='CAPEX' && activeOrder(r) && stuckStage(r)==='a1'; })};
+  if(k==='st-cx-a2')    return {t:'CAPEX · Terhenti di Approval 2', s:'approval 1 sudah — approval 2 belum', c:'#8b5cf6', rows:byAge(function(r){ return r.tipe==='CAPEX' && activeOrder(r) && stuckStage(r)==='a2'; })};
+  if(k==='st-cx-pr')    return {t:'CAPEX · Terhenti di No PR', s:'approval sudah lengkap — nomor PR belum keluar', c:'#f59e0b', rows:byAge(function(r){ return r.tipe==='CAPEX' && activeOrder(r) && stuckStage(r)==='pr'; })};
+  if(k==='st-cx-po')    return {t:'CAPEX · Terhenti di No PO (Penawaran)', s:'approval & PR lengkap — menunggu PO dari purchasing', c:'#0ea5e9', rows:byAge(function(r){ return r.tipe==='CAPEX' && activeOrder(r) && stuckStage(r)==='po'; })};
+  if(k==='st-cx-done')  return {t:'CAPEX · PO Terbit — Menunggu Barang Datang', s:'PO sudah terbit — tinggal menunggu barang datang', c:'#10b981', rows:byAge(function(r){ return r.tipe==='CAPEX' && activeOrder(r) && stuckStage(r)==='done'; })};
   if(k==='st-arr')      return {t:'Sudah Datang',      c:'#10b981', rows:byAge(function(r){ return r.statusKey==='sudah'; })};
-  if(k==='st-notarr')   return {t:'Belum Datang',      c:'#f59e0b', rows:byAge(function(r){ return r.statusKey!=='sudah'; })};
+  if(k==='st-notarr')   return {t:'Belum Datang',      c:'#f59e0b', rows:byAge(function(r){ return activeOrder(r); })};
   if(k==='ap-a1')       return {t:'Approval 1 OK',     c:'#8b5cf6', rows:byAge(function(r){ return r.appr1; })};
   if(k==='ap-a2')       return {t:'Approval 2 OK',     c:'#10b981', rows:byAge(function(r){ return r.appr2; })};
   if(k.indexOf('tipe:')===0){
@@ -2309,14 +2348,14 @@ function renderTableOnly(){
 
 /* ============ EXPORT ============ */
 function exportCSV(){
-  var rows = state.exportRows && state.exportRows.length ? state.exportRows : ROWS;
+  var rows = state.tab==='tabel' ? state.exportRows : ovRows();
   var head = ['Tanggal','Tipe Order','Nomor Reservasi','NO CAPEX','Divisi','Nomor PR','Nomor PO','Jenis Order','Approval 1','Approval 2','Status Kedatangan','Umur (hari)','Keterangan','Keperluan Order'];
   var lines = [head.join(',')];
   rows.forEach(function(r){
     var cells = [r.tgl, r.tipe||'', r.resv||'', r.noCapex||'', r.divisi, r.pr, r.po, r.jenis.replace(/\n+/g,'; '), r.a1, r.a2, r.status, r.age==null?'':r.age, r.ket, r.keperluan];
     lines.push(cells.map(function(c){
       c = String(c==null?'':c);
-      if(/^[=+@]/.test(c)) c = "'" + c; /* cegah formula injection saat dibuka di Excel */
+      if(/^\s*[=+@-]/.test(c)) c = "'" + c; /* cegah formula injection saat dibuka di Excel */
       return '"'+c.replace(/"/g,'""')+'"';
     }).join(','));
   });
@@ -2331,6 +2370,11 @@ function exportCSV(){
 
 /* ============ TAMBAH / EDIT / HAPUS ============ */
 var MODAL_ROWKEY = null;
+var modalOriginal = null;
+function rowReference(r){
+  return {'Nomor PR':r.pr, 'Nomor Reservasi':r.resv, 'NO CAPEX':r.noCapex,
+    'Tanggal Input Reservasi':r.tgl, 'Divisi':r.divisi, 'Jenis Order':r.jenis};
+}
 
 function findRowByKey(k){
   var found = null;
@@ -2394,6 +2438,7 @@ function openEditModal(k){
   var r = findRowByKey(k);
   if(!r){ toast('Baris tidak ditemukan'); return; }
   MODAL_ROWKEY = k;
+  modalOriginal = JSON.stringify(r.raw);
   var saveBtn = document.getElementById('modalSave');
   saveBtn.dataset.mode = 'save';
   saveBtn.disabled = false;
@@ -2421,13 +2466,13 @@ function openEditModal(k){
   document.getElementById('fNoCapex').value = r.noCapex || '';
   document.getElementById('fPr').value = r.pr || '';
   document.getElementById('fPo').value = r.po || '';
-  document.getElementById('fJenis').value = (r.items || []).map(function(it){ return '- ' + it; }).join('\n');
+  document.getElementById('fJenis').value = r.jenis;
   setSelect('fA1', r.a1);
   setSelect('fA2', r.a2);
   setSelect('fArrival', r.arrivalRaw || r.status);
   setSelect('fKeperluan', r.keperluan === '—' ? '' : r.keperluan);
   document.getElementById('fKet').value = r.ket || '';
-  toggleModal(true, { note: 'Perubahan ditulis <b>langsung ke spreadsheet</b>. Baris: Resv ' + (r.resv||'-') + ' / PR ' + (r.pr||'-') + ' / PO ' + (r.po||'-') + '.' });
+  toggleModal(true, { note: 'Perubahan ditulis <b>langsung ke spreadsheet</b>. Baris: Resv ' + esc(r.resv||'-') + ' / PR ' + esc(r.pr||'-') + ' / PO ' + esc(r.po||'-') + '.' });
 }
 
 /* set nilai dropdown; bila nilai data belum ada di opsi, tambahkan agar tidak hilang */
@@ -2450,6 +2495,7 @@ function confirmDelete(k){
   var r = findRowByKey(k);
   if(!r){ toast('Baris tidak ditemukan'); return; }
   MODAL_ROWKEY = k;
+  modalOriginal = JSON.stringify(r.raw);
   var back = document.getElementById('modalBack');
   var body = document.getElementById('modalBody');
   var saveBtn = document.getElementById('modalSave');
@@ -2458,7 +2504,7 @@ function confirmDelete(k){
   saveBtn.dataset.mode = 'delete';
   saveBtn.disabled = false;
   var note = document.getElementById('modalNote');
-  note.innerHTML = 'Yakin hapus baris <b>Resv ' + (r.resv||'-') + ' / PR ' + (r.pr||'-') + ' / PO ' + (r.po||'-') + '</b> (' + r.divisi + ')? Baris akan <b>dihapus permanen</b> dari spreadsheet.';
+  note.innerHTML = 'Yakin hapus baris <b>Resv ' + esc(r.resv||'-') + ' / PR ' + esc(r.pr||'-') + ' / PO ' + esc(r.po||'-') + '</b> (' + esc(r.divisi) + ')? Baris akan <b>dihapus permanen</b> dari spreadsheet.';
   note.style.display = 'block';
   saveBtn.textContent = 'Ya, Hapus';
   saveBtn.className = 'btn-sm danger';
@@ -2486,6 +2532,8 @@ function resetModalForm(){
 function closeModal(){
   document.getElementById('modalBack').style.display = 'none';
   MODAL_ROWKEY = null;
+  modalOriginal = null;
+  document.getElementById('writeKey').value = '';
   resetModalForm();
 }
 
@@ -2510,12 +2558,16 @@ function buildVals(forToken){
 /* Pastikan data segar sebelum menulis: bila data >60 dtk, sync dulu supaya
    edit/hapus tidak mengenai baris yang salah (posisi baris di sheet bisa berubah). */
 async function ensureFreshForWrite(){
-  if(!LAST_SYNC || (Date.now() - LAST_SYNC.getTime()) > 60000){
+  if(!LIVE || SYNC_BUSY || !LAST_SYNC || (Date.now() - LAST_SYNC.getTime()) > 60000){
     await refresh();
     if(SYNC_BUSY){
       /* sync lain sedang berjalan — tunggu sebentar hingga selesai (maks ±5 dtk) */
       for(var i=0;i<50 && SYNC_BUSY;i++){ await new Promise(function(res){ setTimeout(res,100); }); }
     }
+  }
+  var current = findRowByKey(MODAL_ROWKEY);
+  if(!LIVE || SYNC_BUSY || !current || JSON.stringify(current.raw)!==modalOriginal){
+    throw new Error('Data berubah atau belum tersinkron. Tutup form, klik Sync, lalu buka ulang order.');
   }
 }
 
@@ -2572,7 +2624,7 @@ async function handleSave(){
         return;
       }
       saveBtn.textContent = 'Menghapus…';
-      await updateGoogleSheet(rowKey(r), 'delete', null, { 'Nomor PR': r.pr, 'Nomor Reservasi': r.resv || '', 'Tanggal Input Reservasi': r.tgl, 'Divisi': r.divisi });
+      await updateGoogleSheet(rowKey(r), 'delete', null, rowReference(r));
       toast('Order dihapus dari spreadsheet');
       closeModal();
       refresh();
@@ -2598,7 +2650,7 @@ async function handleSave(){
         return;
       }
       var rOld = findRowByKey(MODAL_ROWKEY); /* non-null: sudah diverifikasi di atas */
-      await updateGoogleSheet(MODAL_ROWKEY, 'edit', vals, { 'Nomor PR': (rOld && rOld.pr) || '', 'Nomor Reservasi': (rOld && rOld.resv) || '', 'Tanggal Input Reservasi': (rOld && rOld.tgl) || '', 'Divisi': (rOld && rOld.divisi) || '' });
+      await updateGoogleSheet(MODAL_ROWKEY, 'edit', vals, rowReference(rOld));
       toast('Order diperbarui di spreadsheet');
     } else {
       await updateGoogleSheet(null, 'add', vals);

@@ -3,33 +3,11 @@
  *  Menerima aksi ADD / EDIT / DELETE / MIGRATE dari dashboard (GitHub Pages)
  *  lalu menuliskannya ke Google Spreadsheet yang sama.
  *
- *  VERSION: 3.1 (pindah ke spreadsheet baru "Data Reservasi PR dan PO")
- *
- *  PERUBAHAN v3.1 (7 Nov 2026):
- *  - Spreadsheet baru: 1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0 (tab "Response")
- *    Tanpa kolom Timestamp (13 kolom). Penulisan tetap BY NAMA HEADER — aman.
- *
- *  PERUBAHAN v3.0 (revisi alur — 3 tipe order: PR MANUAL / MO / CAPEX):
- *  - Kolom baru "Nomor Reservasi" (otomatis disisipkan sebelum "Nomor PR"):
- *      PR MANUAL & MO : Input -> No RESERVASI -> No PR -> Approval 1 & 2 -> Penawaran -> No PO
- *      CAPEX          : Budgeting -> No CAPEX -> Approval 1 & 2 -> No PR -> Penawaran -> No PO
- *  - Penulisan kini BY NAMA HEADER (bukan posisi) — aman bila urutan kolom
- *    di sheet berubah / ada kolom disisipkan.
- *  - Action "migrate": sisip kolom "Nomor Reservasi" + ubah Tipe Order
- *    "OHC" menjadi "MO" (sesuai revisi). Jalankan SEKALI setelah deploy v3.
- *
- *  CARA DEPLOY (pakai deployment yang SAMA agar URL web app tidak berubah):
- *  1. Buka https://script.google.com -> buka project ini.
- *  2. Ganti SELURUH isi file Code.gs dengan file ini.
- *  3. Klik Deploy -> Manage deployments -> klik icon ✏️ (edit) pada
- *     deployment yang ada -> Version: "New version" -> Deploy.
- *  4. Verifikasi: buka URL web app di browser (GET) -> harus tampil
- *     {"ok":true,...,"version":"3.1","headers":[...13 kolom...]}.
- *  5. Jalankan migrasi (dashboard/agent akan memanggil action "migrate").
+ *  v3.2 — tetapkan WRITE_KEY di Script Properties sebelum deployment.
+ *  Lihat README untuk langkah pembaruan dan format sheet.
  ************************************************************************/
 
-var VERSION = '3.1';
-var SECRET = ''; // kosongkan = tanpa kunci; isi string rahasia untuk proteksi sederhana
+var VERSION = '3.2';
 var SHEET_ID_FALLBACK = '1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0'; /* spreadsheet baru "Data Reservasi PR dan PO" */
 var SHEET_NAME_FALLBACK = 'Response';
 
@@ -92,16 +70,30 @@ function handlePost(e) {
      utk verifikasi bahwa rowId masih menunjuk baris yang sama */
   var ref = body.ref || null;
 
-  if (SECRET && body.secret !== SECRET) throw new Error('Kunci akses (SECRET) tidak cocok');
-
-  var sheetId = body.sheetId || SHEET_ID_FALLBACK;
-  var sheetName = body.sheetName || SHEET_NAME_FALLBACK;
+  var secret = PropertiesService.getScriptProperties().getProperty('WRITE_KEY');
+  if (!secret) throw new Error('Akses tulis dinonaktifkan. Admin perlu mengatur WRITE_KEY.');
+  if (body.secret !== secret) return {ok:false, code:'AUTH_REQUIRED', error:'Masukkan kunci editor yang benar lalu kirim ulang.'};
+  if ((body.sheetId && body.sheetId !== SHEET_ID_FALLBACK) ||
+      (body.sheetName && body.sheetName !== SHEET_NAME_FALLBACK)) throw new Error('Tujuan tidak diizinkan');
+  var sheetId = SHEET_ID_FALLBACK;
+  var sheetName = SHEET_NAME_FALLBACK;
   var action = body.action;
-  var rowId = body.rowId ? parseInt(body.rowId, 10) : null; // nomor baris sheet (1-based)
+  var rowId = Number(body.rowId); // nomor baris sheet (1-based)
   var values = body.values || {};
 
+  if (action === 'edit' || action === 'delete') {
+    if (!Number.isInteger(rowId) || rowId < 2 || !ref || !ref.Divisi || !ref['Jenis Order'])
+      throw new Error('Referensi order tidak lengkap. Klik Sync dan pilih ulang order.');
+  }
+  if (action === 'edit' || action === 'add') {
+    Object.keys(values).forEach(function(k){
+      if (HEADERS.indexOf(k) < 0 || typeof values[k] !== 'string' || /^\s*=/.test(values[k]))
+        throw new Error('Kolom atau nilai tidak diizinkan: ' + k);
+    });
+    if (!values.Divisi || !values['Jenis Order'] || !values['Tanggal Input Reservasi']) throw new Error('Order tidak lengkap');
+  }
   var ss = SpreadsheetApp.openById(sheetId);
-  var sheet = ss.getSheetByName(sheetName) || ss.getSheets()[0];
+  var sheet = ss.getSheetByName(sheetName);
   if (!sheet) throw new Error('Sheet "' + sheetName + '" tidak ditemukan');
 
   if (action === 'add') return addRow(sheet, values);
@@ -154,16 +146,17 @@ function setRowValues(sheet, row, values, preserve) {
   var h = ensureColumns(sheet);
   var width = Math.max(h.length, 1);
   var old = (preserve && row > 1) ? sheet.getRange(row, 1, 1, width).getValues()[0] : null;
+  var formulas = old ? sheet.getRange(row, 1, 1, width).getFormulas()[0] : [];
   var out = [];
   for (var i = 0; i < width; i++) {
     var name = h[i];
     if (!name) {                       /* kolom tanpa header: jangan disentuh */
-      out.push(old ? old[i] : '');
+      out.push(formulas[i] || (old ? old[i] : ''));
       continue;
     }
     var v = pick(values, name);
     if (v == null) {
-      if (old) v = old[i];
+      if (old) v = formulas[i] || old[i];
       else if (name === 'Timestamp') v = nowStamp();
       else v = '';
     }
@@ -179,58 +172,17 @@ function nowStamp() {
          ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
 
-function rowMatchesRef(sheet, row, ref) {
-  /* cocokkan identitas baris dgn referensi dari dashboard
-     (Nomor PR > Nomor Reservasi > Tanggal+Divisi) */
-  if (!ref) return true;
-  var h = headerRow(sheet);
-  function cell(name) {
-    var i = h.indexOf(name);
-    if (i < 0) return '';
-    return String(sheet.getRange(row, i + 1).getDisplayValue()).trim();
-  }
-  var pr = String(ref['Nomor PR'] || '').trim();
-  if (pr) return cell('Nomor PR') === pr;
-  var resv = String(ref['Nomor Reservasi'] || '').trim();
-  if (resv) return cell('Nomor Reservasi') === resv;
-  var tgl = String(ref['Tanggal Input Reservasi'] || '').trim();
-  var div = String(ref['Divisi'] || '').trim();
-  if (tgl && cell('Tanggal Input Reservasi') !== tgl) return false;
-  if (div && cell('Divisi') !== div) return false;
-  return true;
-}
-
+/* Tolak konflik, jangan tebak baris dari nomor PR yang mungkin berulang. */
 function locateRow(sheet, rowId, values, ref) {
-  if (rowId && rowId > 1) {
-    if (rowMatchesRef(sheet, rowId, ref)) return rowId;
-    /* baris bergeser (ada penghapusan/penambahan di sheet) — cari ulang via identitas */
-    if (ref) {
-      var prIdx = colIndex(sheet, 'Nomor PR');
-      var resvIdx = colIndex(sheet, 'Nomor Reservasi');
-      var last = sheet.getLastRow();
-      var refPr = String(ref['Nomor PR'] || '').trim();
-      var refResv = String(ref['Nomor Reservasi'] || '').trim();
-      for (var r = 2; r <= last; r++) {
-        if (refPr && prIdx >= 0 &&
-            String(sheet.getRange(r, prIdx + 1).getValue()).trim() === refPr) return r;
-        if (!refPr && refResv && resvIdx >= 0 &&
-            String(sheet.getRange(r, resvIdx + 1).getValue()).trim() === refResv) return r;
-      }
-    }
-    throw new Error('Baris tujuan sudah bergeser/diubah di spreadsheet — klik Sync lalu ulangi');
-  }
-  var pr = String(values['Nomor PR'] || '').trim();
-  var resv2 = String(values['Nomor Reservasi'] || '').trim();
-  var prIdx2 = colIndex(sheet, 'Nomor PR');
-  var resvIdx2 = colIndex(sheet, 'Nomor Reservasi');
-  var last2 = sheet.getLastRow();
-  for (var r2 = 2; r2 <= last2; r2++) {
-    if (pr && prIdx2 >= 0 &&
-        String(sheet.getRange(r2, prIdx2 + 1).getValue()).trim() === pr) return r2;
-    if (!pr && resv2 && resvIdx2 >= 0 &&
-        String(sheet.getRange(r2, resvIdx2 + 1).getValue()).trim() === resv2) return r2;
-  }
-  throw new Error('Baris tidak ditemukan (rowId tidak valid & identitas tidak cocok)');
+  if (rowId > sheet.getLastRow()) throw new Error('Baris tidak ditemukan — klik Sync');
+  var headers = headerRow(sheet);
+  var row = sheet.getRange(rowId, 1, 1, headers.length).getDisplayValues()[0];
+  ['Nomor PR','Nomor Reservasi','NO CAPEX','Tanggal Input Reservasi','Divisi','Jenis Order'].forEach(function(name){
+    var i = headers.indexOf(name);
+    var actual = i < 0 ? '' : String(row[i]).trim();
+    if (actual !== String(ref[name] || '').trim()) throw new Error('Order berubah — klik Sync dan pilih ulang');
+  });
+  return rowId;
 }
 
 /* ---------- AKSI ---------- */

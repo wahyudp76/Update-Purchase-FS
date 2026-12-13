@@ -1,13 +1,13 @@
 /************************************************************************
  *  Code.gs — Backend Google Apps Script untuk "Monitor Order PR & PO"
- *  Menerima aksi ADD / EDIT / DELETE / MIGRATE dari dashboard (GitHub Pages)
+ *  Menerima aksi ADD / EDIT / DELETE dari dashboard (GitHub Pages)
  *  lalu menuliskannya ke Google Spreadsheet yang sama.
  *
- *  v3.2 — tetapkan WRITE_KEY di Script Properties sebelum deployment.
+ *  v3.3 — tanpa PIN. Akses tulis mengikuti izin deployment web app.
  *  Lihat README untuk langkah pembaruan dan format sheet.
  ************************************************************************/
 
-var VERSION = '3.2';
+var VERSION = '3.3';
 var SHEET_ID_FALLBACK = '1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0'; /* spreadsheet baru "Data Reservasi PR dan PO" */
 var SHEET_NAME_FALLBACK = 'Response';
 
@@ -70,14 +70,13 @@ function handlePost(e) {
      utk verifikasi bahwa rowId masih menunjuk baris yang sama */
   var ref = body.ref || null;
 
-  var secret = PropertiesService.getScriptProperties().getProperty('WRITE_KEY');
-  if (!secret) throw new Error('Akses tulis dinonaktifkan. Admin perlu mengatur WRITE_KEY.');
-  if (body.secret !== secret) return {ok:false, code:'AUTH_REQUIRED', error:'Masukkan kunci editor yang benar lalu kirim ulang.'};
   if ((body.sheetId && body.sheetId !== SHEET_ID_FALLBACK) ||
       (body.sheetName && body.sheetName !== SHEET_NAME_FALLBACK)) throw new Error('Tujuan tidak diizinkan');
   var sheetId = SHEET_ID_FALLBACK;
   var sheetName = SHEET_NAME_FALLBACK;
   var action = body.action;
+  // Migrasi massal hanya dari editor Apps Script, bukan endpoint web.
+  if (['add','edit','delete'].indexOf(action) < 0) throw new Error('Aksi tidak diizinkan');
   var rowId = Number(body.rowId); // nomor baris sheet (1-based)
   var values = body.values || {};
 
@@ -98,10 +97,7 @@ function handlePost(e) {
 
   if (action === 'add') return addRow(sheet, values);
   if (action === 'edit') return editRow(sheet, rowId, values, ref);
-  if (action === 'delete') return deleteRow(sheet, rowId, values, ref);
-  if (action === 'migrate') return migrateSheet(sheet);
-
-  throw new Error('Aksi "' + action + '" tidak dikenal (pakai add/edit/delete/migrate)');
+  return deleteRow(sheet, rowId, values, ref);
 }
 
 /* ---------- header dinamis: baca by NAMA, bukan posisi ---------- */

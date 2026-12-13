@@ -447,9 +447,6 @@ tr.row-crit:hover{background:#ffeded!important}
         </div>
         <div><label class="f-label">Keterangan</label><textarea class="f-textarea" id="fKet" style="min-height:64px" placeholder="opsional"></textarea></div>
       </div>
-      <label id="writeAuth" hidden style="padding:12px 20px">Kunci editor
-        <input class="f-input" type="password" id="writeKey" autocomplete="off" placeholder="Kunci akses tulis">
-      </label>
       <div class="modal-foot">
         <button class="btn-sm gh" id="modalCancel" type="button">Batal</button>
         <button class="btn-sm prim" id="modalSave" type="button">Simpan</button>
@@ -858,22 +855,15 @@ function callScript(action, rowId, values, ref){
   if(!SCRIPT_URL){
     return Promise.reject(new Error(scriptHint()));
   }
-  var input = document.getElementById('writeKey');
-  var secret = input.value;
-  input.value = '';
   return fetchWithTimeout(SCRIPT_URL, {
     method:'POST',
     /* text/plain wajib: membuat request jadi "simple request" (tanpa preflight CORS) */
     headers:{ 'Content-Type':'text/plain;charset=utf-8' },
-    body: JSON.stringify({ secret:secret, sheetId: SHEET_ID, sheetName: SHEET_NAME, action: action, rowId: rowId, values: values || {}, ref: ref || null })
+    body: JSON.stringify({ sheetId: SHEET_ID, sheetName: SHEET_NAME, action: action, rowId: rowId, values: values || {}, ref: ref || null })
   }, 30000, 'Server Apps Script tidak merespons (30 dtk)').then(function(r){ return r.text(); }).then(function(t){
     var j = null;
     try{ j = JSON.parse(t); }catch(e){ throw new Error('Respons bukan JSON: ' + String(t).slice(0,140)); }
     if(j && j.ok) return j;
-    if(j && j.code==='AUTH_REQUIRED'){
-      document.getElementById('writeAuth').hidden = false;
-      input.focus();
-    }
     throw new Error((j && j.error) ? j.error : 'Gagal (tanpa pesan dari server)');
   });
 }
@@ -2533,7 +2523,6 @@ function closeModal(){
   document.getElementById('modalBack').style.display = 'none';
   MODAL_ROWKEY = null;
   modalOriginal = null;
-  document.getElementById('writeKey').value = '';
   resetModalForm();
 }
 

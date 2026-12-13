@@ -1,7 +1,7 @@
 {
   "name": "Monitor Order PR & PO — Purchase Dashboard",
   "short_name": "Order PR/PO",
-  "description": "Dashboard monitor order bahan & spareparts: status PR/PO, approval, dan peringatan aging order. Auto-sync dari Google Sheets.",
+  "description": "Dashboard monitor order bahan & spareparts: status PR/PO, approval, dan peringatan aging order. Sinkronisasi dari Google Sheets.",
   "lang": "id",
   "dir": "ltr",
   "id": "/",

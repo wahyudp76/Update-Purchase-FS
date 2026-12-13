@@ -1,0 +1,74 @@
+// Run offline with node --test. Load the real functions, without browser startup or network.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const html = fs.readFileSync('index.html','utf8');
+const script = html.split('<script>')[1].split('</script>')[0];
+new vm.Script(script);
+function dashboard(){
+  const ctx = vm.createContext({location:{search:''}});
+  vm.runInContext(script.slice(script.indexOf("'use strict'"),script.indexOf('/* ============ INIT')),ctx);
+  return ctx;
+}
+const mo = {'Tipe Order':'MO','Nomor Reservasi':'102','Status Kedatangan':'Proses',Divisi:'PG2'};
+const done = {...mo,'Nomor PR':'121','Nomor PO':'412','Approval 1':'Sudah','Approval 2':'Sudah'};
+test('milestone PO mencakup histori; stepper hanya order aktif',()=>{
+  const d=dashboard();
+  d.ROWS=['Sudah','Belum datang','Sudah datang sebagian','Batal'].map(status=>d.normalize({...done,'Status Kedatangan':status}));
+  assert.equal(d.drillSpec('st-done').rows.length,4);
+  assert.equal(d.drillSpec('st-mo-done').rows.length,2);
+  assert.equal(d.agingPool().length,2);
+  d.state.showArrivedAging=true;
+  assert.equal(d.agingPool().length,3);
+  assert.equal(d.drillSpec('ag-arr').rows.length,1);
+  assert.match(d.renderAging(),/Menunggu kedatangan/);
+});
+test('batas aging, filter global dan drill grafik konsisten',()=>{
+  const d=dashboard();
+  d.ROWS=[13,14,29,30,null].map(age=>({...d.normalize(mo),age}));
+  const counts=()=>['ok','warn','crit','na'].map(k=>d.drillSpec('ov-age:'+k).rows.length);
+  assert.deepEqual(counts(),[1,2,1,1]);
+  assert.equal(d.drillSpec('ov-warn').rows.length,3);
+  d.state.warnTh=7; d.state.critTh=14;
+  assert.deepEqual(counts(),[0,1,3,1]);
+  assert.match(d.renderOverview(),/7–13 hari/);
+  d.state.warnTh=14;
+  assert.deepEqual(counts(),[1,0,3,1]);
+  d.state.ovF.div='FM4';
+  assert.deepEqual(counts(),[0,0,0,0]);
+});
+test('urutan PR manual, MO, CAPEX dan tanggal aktual',()=>{
+  const d=dashboard();
+  assert.equal(d.normalize({'Tipe Order':'PR MANUAL'}).flowKey,'nopr');
+  assert.equal(d.normalize(mo).flowKey,'wait');
+  assert.equal(d.normalize({...done,'Tipe Order':'CAPEX','Nomor PR':''}).flowKey,'nopr');
+  assert.equal(d.isOK('Belum disetujui'),false);
+  const r=d.normalize({...done,'Tanggal PR':'05/10/2026','Tanggal PO':'10/10/2026','Tanggal Kedatangan':'01/10/2026'});
+  const durations=d.stageDurations(r);
+  assert.equal(durations.length,1);
+  assert.equal(durations[0].days,5);
+  assert.equal(durations[0].label,'PR → PO');
+  assert.equal(d.stageDurations(d.normalize(done)).length,0);
+});
+test('semua tab dapat merender snapshot dan hasil kosong',()=>{
+  const d=dashboard();
+  for(const rows of [d.loadFromSnapshot(),[]]){
+    d.ROWS=rows;
+    d.DATA_ISSUES=d.validateData();
+    for(const key of ['Overview','Jenis','Tipe','Divisi','Status','Aging','Kualitas','Table']){
+      assert.match(d['render'+key](),/<section/);
+    }
+  }
+});
+test('backend menolak tujuan lain, formula, referensi bergeser dan akses tanpa kunci',()=>{
+  const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'test-only'})}});
+  vm.runInContext(fs.readFileSync('Code.gs','utf8'),ctx);
+  const post=body=>ctx.handlePost({postData:{contents:JSON.stringify(body)}});
+  assert.equal(post({action:'delete'}).code,'AUTH_REQUIRED');
+  assert.throws(()=>post({secret:'test-only',sheetName:'other'}),/Tujuan/);
+  assert.throws(()=>post({secret:'test-only',action:'delete',rowId:3}),/Referensi/);
+  assert.throws(()=>post({secret:'test-only',action:'add',values:{Divisi:'=1'}}),/tidak diizinkan/);
+  const sheet={getLastRow:()=>3,getLastColumn:()=>1,getRange:()=>({getValues:()=>[['Divisi']],getDisplayValues:()=>[['PG2']]})};
+  assert.throws(()=>ctx.locateRow(sheet,2,{}, {Divisi:'FM4'}),/berubah/);
+});

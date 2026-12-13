@@ -3,24 +3,24 @@
    - index.html & sw.js & browserconfig.xml : selalu network-first (biar update kode langsung tampil)
    - aset statis (ikon/manifest)            : cache-first (cepat & aman)
    - data Google Sheets (cross-origin)      : tidak pernah di-cache (selalu network) */
-const CACHE = 'pfs-v53';
+const CACHE = 'pfs-v54';
 const STATIC = [
   './manifest.webmanifest',
   './browserconfig.xml',
-  './icons/icon.svg?v=8',
-  './icons/logo-mark.png?v=8',
-  './icons/favicon.ico?v=8',
+  './icons/icon.svg?v=20',
+  './icons/logo-mark.png?v=20',
+  './icons/favicon.ico?v=20',
   './icons/icon-1024.png',
   './icons/icon-512.png',
   './icons/icon-512-maskable.png',
   './icons/icon-192-maskable.png',
-  './icons/android-chrome-192x192.png?v=8',
+  './icons/android-chrome-192x192.png?v=20',
   './icons/android-chrome-512x512.png',
-  './icons/apple-touch-icon.png?v=8',
-  './icons/mstile-150x150.png?v=8',
-  './icons/favicon-16x16.png?v=8',
-  './icons/favicon-32x32.png?v=8',
-  './icons/favicon-48x48.png?v=8'
+  './icons/apple-touch-icon.png?v=20',
+  './icons/mstile-150x150.png?v=20',
+  './icons/favicon-16x16.png?v=20',
+  './icons/favicon-32x32.png?v=20',
+  './icons/favicon-48x48.png?v=20'
 ];
 const NETWORK_FIRST = ['./', './index.html', './sw.js', './browserconfig.xml'];
 
@@ -36,7 +36,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith("pfs-") && k !== CACHE).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });

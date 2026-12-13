@@ -61,14 +61,30 @@ test('semua tab dapat merender snapshot dan hasil kosong',()=>{
     }
   }
 });
-test('backend menolak tujuan lain, formula, referensi bergeser dan akses tanpa kunci',()=>{
-  const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'test-only'})}});
+test('backend menolak tujuan lain, formula, referensi bergeser dan migrasi massal',()=>{
+  const ctx=vm.createContext({});
   vm.runInContext(fs.readFileSync('Code.gs','utf8'),ctx);
   const post=body=>ctx.handlePost({postData:{contents:JSON.stringify(body)}});
-  assert.equal(post({action:'delete'}).code,'AUTH_REQUIRED');
-  assert.throws(()=>post({secret:'test-only',sheetName:'other'}),/Tujuan/);
-  assert.throws(()=>post({secret:'test-only',action:'delete',rowId:3}),/Referensi/);
-  assert.throws(()=>post({secret:'test-only',action:'add',values:{Divisi:'=1'}}),/tidak diizinkan/);
+  assert.throws(()=>post({action:'migrate'}),/Aksi tidak diizinkan/);
+  assert.throws(()=>post({sheetName:'other'}),/Tujuan/);
+  assert.throws(()=>post({action:'delete',rowId:3}),/Referensi/);
+  assert.throws(()=>post({action:'add',values:{Divisi:'=1'}}),/tidak diizinkan/);
   const sheet={getLastRow:()=>3,getLastColumn:()=>1,getRange:()=>({getValues:()=>[['Divisi']],getDisplayValues:()=>[['PG2']]})};
   assert.throws(()=>ctx.locateRow(sheet,2,{}, {Divisi:'FM4'}),/berubah/);
+});
+
+test('tambah, edit, hapus langsung tanpa PIN dari dashboard ke backend simulasi',async()=>{
+  const d=dashboard();
+  const backend=vm.createContext({SpreadsheetApp:{openById:()=>({getSheetByName:()=>({})})}});
+  vm.runInContext(fs.readFileSync('Code.gs','utf8'),backend);
+  const values={Divisi:'PG2','Jenis Order':'Bearing','Tanggal Input Reservasi':'01/11/2026'};
+  d.fetch=async(url,opts)=>{
+    assert.equal('secret' in JSON.parse(opts.body),false);
+    const result=backend.handlePost({postData:{contents:opts.body}});
+    return {text:async()=>JSON.stringify(result)};
+  };
+  for(const action of ['add','edit','delete']){
+    backend[action+'Row']=()=>({ok:true,action});
+    assert.equal((await d.callScript(action,2,values,values)).action,action);
+  }
 });

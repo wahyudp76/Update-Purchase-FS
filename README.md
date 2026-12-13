@@ -34,14 +34,14 @@ Umur = hari sejak Tanggal Input Reservasi (cadangan: Timestamp), bukan lama di t
 
 Baca saat halaman dibuka, saat Sync dan setelah simpan/hapus. **Tidak ada polling lima menit.** Batas waktu baca 20 detik, tulis 30 detik. Saat gagal, tampilan mempertahankan data terakhir atau snapshot tertanam. Edit/hapus membutuhkan data live; jika lebih dari 60 detik disinkronkan ulang. Jika data berubah, tutup form dan pilih ulang setelah Sync.
 
-**Batas privasi:** GViz harus dapat dibaca browser tanpa login. Data yang dapat dibaca publik dan snapshot yang tertanam dalam HTML tidak dilindungi kunci editor. Untuk data internal, gunakan layanan baca terautentikasi dan hilangkan snapshot sensitif sebelum publikasi. Jangan menyimpan rahasia dalam repo, URL, atau HTML.
+**Batas privasi:** GViz harus dapat dibaca browser tanpa login. Snapshot yang tertanam dalam HTML juga dapat dibaca publik. Untuk data internal, gunakan layanan baca terautentikasi dan hilangkan snapshot sensitif sebelum publikasi. Jangan menyimpan rahasia dalam repo, URL, atau HTML.
 
 ## Deployment
 
 1. **Frontend**: GitHub Pages dari `main` / root. `manifest.webmanifest`, `icons/`, `browserconfig.xml` dan `sw.js` mendukung instalasi PWA. Halaman network-first, aset cache-first, data spreadsheet tidak di-cache oleh service worker. Naikkan versi `CACHE` saat merilis perubahan. Untuk preview lokal: `python3 -m http.server 8000`. Halaman lokal tetap mengarah ke produksi; jangan uji tulis pada data asli.
-2. **Backend terpisah**: publikasi GitHub Pages tidak memperbarui Apps Script. Di proyek Apps Script yang sudah terhubung, salin `Code.gs`. Di **Project Settings → Script Properties**, buat `WRITE_KEY` berisi kunci acak panjang khusus editor. Jangan masukkan kunci ke source code. Versi 3.2 menolak semua penulisan jika properti kosong.
-3. Pilih **Deploy → Manage deployments → Edit → New version → Deploy** pada deployment yang sama agar URL tetap. Pastikan akun eksekusi hanya memiliki akses yang dibutuhkan dan batasi akses web app sesuai kebijakan organisasi. Cek GET URL deployment menunjukkan versi `3.2`. Tidak perlu menjalankan migrasi. Nonaktifkan deployment lama yang tidak lagi digunakan.
-4. Saat diminta kunci editor, isi kolom sandi dan ulangi Simpan/Hapus. Kunci tidak disimpan ke `localStorage`. Ini kontrol bersama, bukan identitas per pengguna. Backend membatasi tujuan, nama kolom dan referensi baris. Penggantian tujuan lewat parameter URL tidak didukung. Jika pindah sumber, sesuaikan `SHEET_ID`, `SHEET_NAME`, `DEFAULT_SCRIPT_URL` di frontend dan pasangan `SHEET_ID_FALLBACK`, `SHEET_NAME_FALLBACK` di backend.
+2. **Backend terpisah**: publikasi GitHub Pages tidak memperbarui Apps Script. Di proyek Apps Script yang sudah terhubung, salin `Code.gs`.
+3. Pilih **Deploy → Manage deployments → Edit → New version → Deploy** pada deployment yang sama agar URL tetap. Pastikan akun eksekusi hanya memiliki akses yang dibutuhkan dan batasi akses web app sesuai kebijakan organisasi. Cek GET URL deployment menunjukkan versi `3.3`. Tidak perlu menjalankan migrasi. Nonaktifkan deployment lama yang tidak lagi digunakan.
+Backend membatasi tujuan, nama kolom dan referensi baris. Penggantian tujuan lewat parameter URL tidak didukung. Jika pindah sumber, sesuaikan `SHEET_ID`, `SHEET_NAME`, `DEFAULT_SCRIPT_URL` di frontend dan pasangan `SHEET_ID_FALLBACK`, `SHEET_NAME_FALLBACK` di backend.
 
 ## Pengujian
 

@@ -200,3 +200,26 @@ test('GET, GViz dan edit menggunakan tab order yang sama meski nama berubah',asy
   tabs[3]=orderTabMock('Response',11,['Total']);
   assert.throws(()=>server.orderSheet(),/header/);
 });
+
+test('MO: nomor reservasi tetap terlihat dan boleh kosong saat tambah maupun edit Delivery Date',()=>{
+  const d=dashboard();
+  const fields={};
+  d.document={getElementById:id=>fields[id]??={value:'',style:{},validity:{valid:true}}};
+  const set=(id,value)=>{d.document.getElementById(id).value=value;};
+  for(const [id,value] of Object.entries({fTipe:'MO',fTgl:'01/11/2026',fDivisi:'PG2',fJenis:'Bearing',fKeperluan:'Kantor',fArrival:'Proses'})) set(id,value);
+  d.syncTipeFields();
+  assert.equal(fields.fWrapResv.style.display,'');
+  assert.equal(d.validateForm(),true);
+  assert.equal(d.buildVals()['Nomor Reservasi'],'');
+  d.MODAL_ROWKEY='2';
+  d.modalOriginal=JSON.stringify(d.buildVals());
+  set('fPo','44001234');
+  set('fDelivery','2026-12-21');
+  d.syncTipeFields();
+  assert.equal(fields.fWrapResv.style.display,'');
+  assert.equal(d.validateForm(),true);
+  assert.equal(d.buildVals()['Delivery Date'],'21/12/2026');
+  assert.equal(d.buildVals()['Nomor Reservasi'],'');
+  set('fResv','12345');
+  assert.equal(d.buildVals()['Nomor Reservasi'],'12345');
+});

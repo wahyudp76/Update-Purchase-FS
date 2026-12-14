@@ -398,7 +398,7 @@ tr.row-crit:hover{background:#ffeded!important}
           </div>
         </div>
         <div class="f-row">
-          <div id="fWrapResv" style="display:none"><label class="f-label">Nomor Reservasi * (MO)</label><input class="f-input" id="fResv" placeholder="nomor pertama sebelum approval & PR (MO)"></div>
+          <div id="fWrapResv" style="display:none"><label class="f-label" for="fResv">Nomor Reservasi (MO · opsional)</label><input class="f-input" id="fResv" placeholder="Kosongkan jika nomor tidak diketahui"></div>
           <div id="fWrapCapex" style="display:none"><label class="f-label">NO CAPEX *</label><input class="f-input" id="fNoCapex" inputmode="numeric" placeholder="angka No CAPEX, mis. 17229 (Tipe = CAPEX)"></div>
         </div>
         <div class="f-row">
@@ -2626,7 +2626,7 @@ function toggleModal(show, info){
 }
 
 /* Field form mengikuti Tipe Order (3 alur):
-   PR MANUAL → Nomor PR langsung (wajib saat tambah); MO → Nomor Reservasi (wajib);
+   PR MANUAL → Nomor PR langsung (wajib saat tambah); MO → Nomor Reservasi (opsional);
    CAPEX → NO CAPEX (wajib). Nomor PR utk MO/CAPEX terbit setelah approval (via Edit). */
 function syncDelivery(){
   const enabled=!!document.getElementById('fPo').value.trim();
@@ -2663,7 +2663,7 @@ function openAddModal(){
   var vals = { fDivisi:'', fTgl: dd+'/'+mm+'/'+yyyy, fTipe:'PR MANUAL', fResv:'', fNoCapex:'', fPr:'', fPo:'', fDelivery:'', fJenis:'', fA1:'Belum', fA2:'Belum', fKeperluan:'', fArrival:'Belum', fKet:'' };
   Object.keys(vals).forEach(function(id){ document.getElementById(id).value = vals[id]; });
   syncTipeFields();
-  toggleModal(true, { note: 'Order baru akan ditulis <b>langsung ke spreadsheet</b> (tab "' + esc(orderTab?.sheetName || SHEET_NAME) + '") melalui Google Apps Script. Isi nomor sesuai tipe: <b>Nomor PR</b> (PR MANUAL — tanpa reservasi), <b>Nomor Reservasi</b> (MO), atau <b>NO CAPEX</b> (CAPEX). Isi PR dan PO jika sudah terbit. Delivery Date tersedia setelah nomor PO diisi.' });
+  toggleModal(true, { note: 'Order baru akan ditulis <b>langsung ke spreadsheet</b> (tab "' + esc(orderTab?.sheetName || SHEET_NAME) + '") melalui Google Apps Script. Isi nomor sesuai tipe: <b>Nomor PR</b> (PR MANUAL — tanpa reservasi), <b>Nomor Reservasi</b> (MO — opsional), atau <b>NO CAPEX</b> (CAPEX). Isi PR dan PO jika sudah terbit. Delivery Date tersedia setelah nomor PO diisi.' });
 }
 
 function openEditModal(k){
@@ -2818,7 +2818,7 @@ function validateForm(){
   var noCx = document.getElementById('fNoCapex').value.trim();
   var noRs = document.getElementById('fResv').value.trim();
   /* wajib kondisional sesuai alur:
-     PR MANUAL → Nomor PR langsung; MO → Nomor Reservasi; CAPEX → NO CAPEX */
+     PR MANUAL → Nomor PR langsung; MO → Nomor Reservasi (opsional); CAPEX → NO CAPEX */
   const dateField=document.getElementById('fDelivery');
   if(!dateField.disabled && (!dateField.validity.valid || (dateField.value && !deliveryDate(dateField.value)))) miss.push(['fDelivery','Delivery Date tidak valid']);
   var noPr = document.getElementById('fPr').value.trim();
@@ -2826,7 +2826,6 @@ function validateForm(){
     if(!noCx) miss.push(['fNoCapex','NO CAPEX (wajib untuk Tipe CAPEX)']);
     if(noCx && !/^\d+([.,]\d+)?$/.test(noCx)) miss.push(['fNoCapex','NO CAPEX harus berupa angka (contoh: 17229) — nilai teks tidak tersimpan di sheet']);
   } else if(tipeV === 'MO'){
-    if(!noRs) miss.push(['fResv','Nomor Reservasi (wajib untuk MO — nomor pertama sebelum approval & PR)']);
     if(noRs && !/^\d+([.,]\d+)?$/.test(noRs)) miss.push(['fResv','Nomor Reservasi sebaiknya berupa angka — periksa kembali']);
   } else {
     if(!noPr) miss.push(['fPr','Nomor PR (wajib untuk PR MANUAL — langsung diisi, tanpa nomor reservasi)']);

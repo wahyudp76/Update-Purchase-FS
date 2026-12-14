@@ -6,11 +6,11 @@
 
 Satu order = satu baris setelah deduplikasi isi identik, bukan jumlah barang atau nomor PO unik. Satu baris dapat berisi banyak item. Nomor PO yang sama bisa mencakup beberapa order.
 
-| Tipe | Identitas awal wajib | Urutan proses berikutnya |
+| Tipe | Identitas awal | Urutan proses berikutnya |
 | --- | --- | --- |
-| PR MANUAL | Nomor PR | Approval 1 → Approval 2 → Penawaran → PO |
-| MO | Nomor Reservasi | Approval 1 → Approval 2 → PR → Penawaran → PO |
-| CAPEX | NO CAPEX dari budgeting | Approval 1 → Approval 2 → PR → Penawaran → PO |
+| PR MANUAL | Nomor PR (wajib) | Approval 1 → Approval 2 → Penawaran → PO |
+| MO | Nomor Reservasi (opsional saat tambah dan edit) | Approval 1 → Approval 2 → PR → Penawaran → PO |
+| CAPEX | NO CAPEX dari budgeting (wajib) | Approval 1 → Approval 2 → PR → Penawaran → PO |
 
 - **Overview** dan **Status & Approval** membagi seluruh hasil filter menjadi empat tahap: menunggu PR, menunggu approval, siap penawaran, PO terbit. Urutan pemeriksaan mengikuti tipe. **PO Terbit** mengikuti keberadaan nomor PO: penawaran vendor sudah dilakukan, bukan bukti pengiriman atau penerimaan. PR/approval yang belum lengkap tetap dilaporkan di Kualitas Data.
 - **Kartu alur per tipe** menghitung satu titik tertahan per order aktif. Barang diterima dan order batal tidak perlu ditindaklanjuti. Barang sebagian masih aktif. Setelah PO terbit, tindak lanjutnya adalah kedatangan. MO lama tanpa reservasi tetapi sudah memiliki PR atau Approval 1 tidak dianggap tertahan di reservasi.

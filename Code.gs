@@ -3,15 +3,15 @@
  *  Menerima aksi ADD / EDIT / DELETE dari dashboard (GitHub Pages)
  *  lalu menuliskannya ke Google Spreadsheet yang sama.
  *
- *  v3.3 — tanpa PIN. Akses tulis mengikuti izin deployment web app.
+ *  v3.4 — tanpa PIN. Akses tulis mengikuti izin deployment web app.
  *  Lihat README untuk langkah pembaruan dan format sheet.
  ************************************************************************/
 
-var VERSION = '3.3';
+var VERSION = '3.4';
 var SHEET_ID_FALLBACK = '1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0'; /* spreadsheet baru "Data Reservasi PR dan PO" */
 var SHEET_NAME_FALLBACK = 'Response';
 
-/* urutan kolom referensi (13 kolom — spreadsheet baru tanpa "Timestamp").
+/* urutan kolom referensi (14 kolom — spreadsheet baru tanpa "Timestamp").
  * Hanya untuk info/echo — penulisan v3 memakai NAMA HEADER aktual di sheet. */
 var HEADERS = [
   'Tanggal Input Reservasi',
@@ -20,6 +20,7 @@ var HEADERS = [
   'Nomor Reservasi',
   'Nomor PR',
   'Nomor PO',
+  'Delivery Date',
   'Approval 1',
   'Approval 2',
   'Keterangan',
@@ -136,10 +137,29 @@ function pick(values, headerName) {
   return (v == null) ? null : String(v);
 }
 
+// Parse sebagai tanggal (bukan teks) dalam zona waktu file spreadsheet.
+function deliveryValue(values, timeZone) {
+  var value = values['Delivery Date'];
+  if (value == null || value === '') return value;
+  if (!String(values['Nomor PO'] || '').trim()) throw new Error('Delivery Date memerlukan Nomor PO');
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(value)) throw new Error('Gunakan Delivery Date dd/mm/yyyy');
+  var date = Utilities.parseDate(value, timeZone, 'dd/MM/yyyy');
+  if (Utilities.formatDate(date, timeZone, 'dd/MM/yyyy') !== value) throw new Error('Delivery Date tidak valid');
+  return date;
+}
+
 /* Tulis satu baris PENUH by nama header aktual.
  * preserve=true (edit): kolom yang tidak dikirim dipertahankan nilainya. */
 function setRowValues(sheet, row, values, preserve) {
+  var target = deliveryValue(values, sheet.getParent().getSpreadsheetTimeZone());
   var h = ensureColumns(sheet);
+  var deliveryIndex = h.findIndex(function(name){ return name.toLowerCase() === 'delivery date'; });
+  if (target && deliveryIndex === -1) {
+    deliveryIndex = h.length;
+    if (deliveryIndex >= sheet.getMaxColumns()) sheet.insertColumnAfter(deliveryIndex);
+    sheet.getRange(1, deliveryIndex + 1).setValue('Delivery Date');
+    h.push('Delivery Date');
+  }
   var width = Math.max(h.length, 1);
   var old = (preserve && row > 1) ? sheet.getRange(row, 1, 1, width).getValues()[0] : null;
   var formulas = old ? sheet.getRange(row, 1, 1, width).getFormulas()[0] : [];
@@ -150,7 +170,7 @@ function setRowValues(sheet, row, values, preserve) {
       out.push(formulas[i] || (old ? old[i] : ''));
       continue;
     }
-    var v = pick(values, name);
+    var v = i === deliveryIndex ? target : pick(values, name);
     if (v == null) {
       if (old) v = formulas[i] || old[i];
       else if (name === 'Timestamp') v = nowStamp();
@@ -158,6 +178,7 @@ function setRowValues(sheet, row, values, preserve) {
     }
     out.push(v);
   }
+  if (target) sheet.getRange(row, deliveryIndex + 1).setNumberFormat('dd/MM/yyyy');
   sheet.getRange(row, 1, 1, width).setValues([out]);
 }
 

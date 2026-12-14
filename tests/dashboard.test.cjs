@@ -42,7 +42,7 @@ test('urutan PR manual, MO, CAPEX dan tanggal aktual',()=>{
   const d=dashboard();
   assert.equal(d.normalize({'Tipe Order':'PR MANUAL'}).flowKey,'nopr');
   assert.equal(d.normalize(mo).flowKey,'wait');
-  assert.equal(d.normalize({...done,'Tipe Order':'CAPEX','Nomor PR':''}).flowKey,'nopr');
+  assert.equal(d.normalize({...done,'Tipe Order':'CAPEX','Nomor PR':'','Nomor PO':''}).flowKey,'nopr');
   assert.equal(d.isOK('Belum disetujui'),false);
   const r=d.normalize({...done,'Tanggal PR':'05/10/2026','Tanggal PO':'10/10/2026','Tanggal Kedatangan':'01/10/2026'});
   const durations=d.stageDurations(r);
@@ -114,4 +114,54 @@ test('timeline sesuai tipe dan pesan sesuai tahap tanpa catatan internal',()=>{
   }
   assert.match(d.followMessage(d.normalize(done)),/pengiriman/);
   assert.equal(d.followMessage(d.normalize({...done,'Status Kedatangan':'Sudah'})),'');
+});
+
+test('PO mengakhiri penawaran sekalipun data approval lama tidak lengkap',()=>{
+  const d=dashboard();
+  for(const tipe of ['CAPEX','MO','PR MANUAL']){
+    const r=d.normalize({'Tipe Order':tipe,'Nomor PO':'4400'});
+    assert.equal(r.flowKey,'done');
+    assert.equal(d.stuckStage(r),'done');
+    assert.equal(d.followStage(r),'done');
+    assert.equal(d.deliveryInfo(r).key,'missing');
+    assert.match(d.followMessage(r),/Delivery Date/);
+    d.ROWS=[r];
+    assert.ok(d.validateData().some(i=>i.kolom==='Approval'));
+  }
+});
+test('jadwal vendor per baris, bukan umur atau jumlah PO unik',()=>{
+  const d=dashboard(), today='13/12/2026';
+  const row=(date, status='Proses')=>d.normalize({...done,'Delivery Date':date,'Status Kedatangan':status});
+  for(const [date,group,days] of [['12/12/2026','late',-1],['2026-12-13','today',0],['Date(2026,11,20)','soon',7],['21.12.2026','later',8],['31/02/2026','missing',null],['','missing',null]]){
+    const r=row(date);r.age=101;
+    assert.equal(d.deliveryInfo(r,today).key,group);
+    assert.equal(d.deliveryInfo(r,today).days,days);
+  }
+  assert.equal(d.deliveryInfo(row(today,'Sudah')),null);
+  assert.equal(d.deliveryInfo(row(today,'Batal')),null);
+  assert.equal(d.deliveryInfo(d.normalize({...mo,'Delivery Date':today})),null);
+  const partial=row('01/01/2020','Sebagian');
+  d.ROWS=[row(''),row(today,'Sudah'),row('01/01/2099'),partial];
+  assert.match(d.renderDelivery(),/3 order aktif · 1 PO unik/);
+  assert.equal(d.deliveryRows()[0],partial);
+  assert.match(d.followMessage(partial),/sisa barang/);
+  assert.match(d.orderPanel(partial),/01\/01\/2020/);
+  vm.runInContext("deliveryFilters.key='missing'",d);
+  assert.equal(d.deliveryRows().length,1);
+});
+test('Apps Script: simpan tanggal asli, pertahankan saat edit, tolak tanggal tanpa PO',()=>{
+  const ctx=vm.createContext({Utilities:{parseDate:()=>new Date('2026-12-13'),formatDate:()=> '13/12/2026'}});
+  vm.runInContext(fs.readFileSync('Code.gs','utf8'),ctx);
+  const headers=['Nomor Reservasi','Nomor PO'];let current=['102','412'];
+  const sheet={getParent:()=>({getSpreadsheetTimeZone:()=> 'Asia/Jakarta'}),getLastColumn:()=>headers.length,getMaxColumns:()=>26,
+    getRange:(r,c)=>({getValues:()=>[r===1?headers:current],getFormulas:()=>[[]],setValues:rows=>current=rows[0],setValue:v=>headers[c-1]=v,setNumberFormat:v=>assert.equal(v,'dd/MM/yyyy')})};
+  assert.throws(()=>ctx.setRowValues(sheet,2,{'Delivery Date':'13/12/2026'},true),/Nomor PO/);
+  assert.throws(()=>ctx.setRowValues(sheet,2,{'Nomor PO':'412','Delivery Date':'31/02/2026'},true),/tidak valid/);
+  ctx.setRowValues(sheet,2,{'Nomor PO':'412','Delivery Date':'13/12/2026'},true);
+  assert.equal(headers[2],'Delivery Date');
+  assert.ok(current[2] instanceof Date);
+  ctx.setRowValues(sheet,2,{'Nomor PO':'412'},true);
+  assert.ok(current[2] instanceof Date);
+  ctx.setRowValues(sheet,2,{'Nomor PO':'412','Delivery Date':''},true);
+  assert.equal(current[2],'');
 });

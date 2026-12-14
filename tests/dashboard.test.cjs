@@ -75,7 +75,7 @@ test('backend menolak tujuan lain, formula, referensi bergeser dan migrasi massa
 
 test('tambah, edit, hapus langsung tanpa PIN dari dashboard ke backend simulasi',async()=>{
   const d=dashboard();
-  const backend=vm.createContext({SpreadsheetApp:{openById:()=>({getSheetByName:()=>({})})}});
+  const backend=vm.createContext({SpreadsheetApp:{openById:()=>({getSheets:()=>[orderTabMock('Response',0,backend.HEADERS)]})}});
   vm.runInContext(fs.readFileSync('Code.gs','utf8'),backend);
   const values={Divisi:'PG2','Jenis Order':'Bearing','Tanggal Input Reservasi':'01/11/2026'};
   d.fetch=async(url,opts)=>{
@@ -164,4 +164,39 @@ test('Apps Script: simpan tanggal asli, pertahankan saat edit, tolak tanggal tan
   assert.ok(current[2] instanceof Date);
   ctx.setRowValues(sheet,2,{'Nomor PO':'412','Delivery Date':''},true);
   assert.equal(current[2],'');
+});
+
+function orderTabMock(name,gid,headers){
+  return {getName:()=>name,getSheetId:()=>gid,getLastColumn:()=>headers.length,
+    getRange:()=>({getValues:()=>[headers]})};
+}
+test('GET, GViz dan edit menggunakan tab order yang sama meski nama berubah',async()=>{
+  const d=dashboard();
+  const tabs=[orderTabMock('Ringkasan',42,['Total'])];
+  const server=vm.createContext({SpreadsheetApp:{openById:()=>({getSheets:()=>tabs})}});
+  vm.runInContext(fs.readFileSync('Code.gs','utf8'),server);
+  server.json=value=>value;
+  const headers=server.HEADERS.filter(name=>name!=='Delivery Date');
+  const actual=orderTabMock('Reservasi',0,headers);
+  tabs.push(actual);
+  const info=server.doGet();
+  assert.equal(info.ok,true);
+  assert.equal(info.sheetName,'Reservasi');
+  assert.equal(info.headers.length,13);
+  d.fetch=async()=>({json:async()=>info});
+  d.orderTab=await d.resolveTab();
+  assert.equal(d.orderTab.gid,0);
+  assert.equal(new URL(d.orderReadUrl(d.orderTab)).searchParams.get('gid'),'0');
+  const ref={Divisi:'PG2','Jenis Order':'Bearing','Tanggal Input Reservasi':'01/11/2026'};
+  server.editRow=sheet=>{assert.equal(sheet,actual);return {ok:true}};
+  d.fetch=async(url,opts)=>({text:async()=>JSON.stringify(server.handlePost({postData:{contents:opts.body}}))});
+  assert.equal((await d.callScript('edit',2,ref,ref)).ok,true);
+  tabs.push(orderTabMock('Arsip',10,headers));
+  assert.match(server.doGet().error,/beberapa tab/);
+  assert.throws(()=>server.orderSheet(),/beberapa tab/);
+  tabs.push(orderTabMock(' response ',11,headers));
+  assert.equal(server.orderSheet().getSheetId(),11);
+  await assert.rejects(d.callScript('edit',2,ref,ref),/Tab order berubah/);
+  tabs[3]=orderTabMock('Response',11,['Total']);
+  assert.throws(()=>server.orderSheet(),/header/);
 });

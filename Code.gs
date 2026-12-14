@@ -3,11 +3,11 @@
  *  Menerima aksi ADD / EDIT / DELETE dari dashboard (GitHub Pages)
  *  lalu menuliskannya ke Google Spreadsheet yang sama.
  *
- *  v3.4 — tanpa PIN. Akses tulis mengikuti izin deployment web app.
+ *  v3.5 — tanpa PIN. Akses tulis mengikuti izin deployment web app.
  *  Lihat README untuk langkah pembaruan dan format sheet.
  ************************************************************************/
 
-var VERSION = '3.4';
+var VERSION = '3.5';
 var SHEET_ID_FALLBACK = '1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0'; /* spreadsheet baru "Data Reservasi PR dan PO" */
 var SHEET_NAME_FALLBACK = 'Response';
 
@@ -30,15 +30,38 @@ var HEADERS = [
   'NO CAPEX'
 ];
 
-/* ---------- akses GET (cek koneksi + versi yang sedang live) ---------- */
-function doGet(e) {
-  return json({
-    ok: true,
-    service: 'Monitor Order PR/PO backend',
-    version: VERSION,
-    headers: HEADERS,
-    ts: nowStamp()
+// Delivery Date dan Nomor Reservasi dapat ditambahkan ke data lama saat simpan.
+function hasOrderHeaders(sheet) {
+  var headers = headerRow(sheet);
+  return HEADERS.every(function(name) {
+    var count = headers.filter(function(h){ return h.toLowerCase() === name.toLowerCase(); }).length;
+    return count === 1 || (count === 0 && (name === 'Delivery Date' || name === 'Nomor Reservasi'));
   });
+}
+
+function orderSheet() {
+  var ss = SpreadsheetApp.openById(SHEET_ID_FALLBACK);
+  var tabs = ss.getSheets();
+  var named = tabs.filter(function(tab){
+    return tab.getName().trim().toLowerCase() === SHEET_NAME_FALLBACK.trim().toLowerCase();
+  });
+  // Jangan mengalihkan penulisan ke arsip jika tab utama ada tetapi header rusak.
+  var candidates = named.length ? named : tabs.filter(hasOrderHeaders);
+  if (candidates.length > 1) throw new Error('Ada beberapa tab order. Pastikan hanya tab aktif bernama Response.');
+  if (!candidates.length || (named.length && !hasOrderHeaders(candidates[0])))
+    throw new Error('Tab order tidak cocok. Periksa nama tab Response dan header baris 1 di spreadsheet tujuan.');
+  return candidates[0];
+}
+
+/* GET dan POST menggunakan tab yang sama. GET tidak membuat kolom atau mengubah data. */
+function doGet(e) {
+  try {
+    var sheet = orderSheet();
+    return json({ok:true, service:'Monitor Order PR/PO backend', version:VERSION,
+      sheetName:sheet.getName(), gid:sheet.getSheetId(), headers:headerRow(sheet), ts:nowStamp()});
+  } catch (err) {
+    return json({ok:false, version:VERSION, error:String(err.message || err)});
+  }
 }
 
 /* ---------- entry point POST dari dashboard ---------- */
@@ -73,8 +96,6 @@ function handlePost(e) {
 
   if ((body.sheetId && body.sheetId !== SHEET_ID_FALLBACK) ||
       (body.sheetName && body.sheetName !== SHEET_NAME_FALLBACK)) throw new Error('Tujuan tidak diizinkan');
-  var sheetId = SHEET_ID_FALLBACK;
-  var sheetName = SHEET_NAME_FALLBACK;
   var action = body.action;
   // Migrasi massal hanya dari editor Apps Script, bukan endpoint web.
   if (['add','edit','delete'].indexOf(action) < 0) throw new Error('Aksi tidak diizinkan');
@@ -92,9 +113,12 @@ function handlePost(e) {
     });
     if (!values.Divisi || !values['Jenis Order'] || !values['Tanggal Input Reservasi']) throw new Error('Order tidak lengkap');
   }
-  var ss = SpreadsheetApp.openById(sheetId);
-  var sheet = ss.getSheetByName(sheetName);
-  if (!sheet) throw new Error('Sheet "' + sheetName + '" tidak ditemukan');
+  var sheet = orderSheet();
+  // GID hanya untuk verifikasi, bukan pemilihan tujuan dari klien.
+  if (body.gid != null && body.gid !== sheet.getSheetId())
+    throw new Error('Tab order berubah. Muat ulang dashboard dan pilih ulang order.');
+  if (body.gid == null && sheet.getName() !== SHEET_NAME_FALLBACK)
+    throw new Error('Muat ulang dashboard untuk menyinkronkan tab order sebelum menyimpan.');
 
   if (action === 'add') return addRow(sheet, values);
   if (action === 'edit') return editRow(sheet, rowId, values, ref);
@@ -105,7 +129,8 @@ function handlePost(e) {
 function headerRow(sheet) {
   var lastCol = Math.max(sheet.getLastColumn(), 1);
   return sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (x) {
-    return String(x).trim();
+    var label = String(x).trim();
+    return HEADERS.find(function(name){return name.toLowerCase() === label.toLowerCase();}) || label;
   });
 }
 

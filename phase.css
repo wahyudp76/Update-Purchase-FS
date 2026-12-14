@@ -164,3 +164,30 @@ body:has(dialog[open]){overflow:hidden}
   .detail-body textarea,.modal .f-input,.modal .f-textarea{font-size:16px}
 }
 @media(max-width:370px){.brand .sub{display:none}.brand h1{font-size:13px}.brand{gap:5px}.header-inner #refreshBtn,.header-inner #installBtn,.header-inner #exportBtn{padding:5px}.page-head h2{font-size:18px}.metric{padding:10px}.metric span{font-size:11px}.metric small{font-size:10px}}
+
+/* Jadwal vendor: satu baris = satu target, bukan satu nomor PO unik. */
+.dd-panel{margin-bottom:16px}
+.dd-panel>small{margin-top:5px}
+.dd-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:16px 0 12px}
+.dd-panel .hint{line-height:1.5}
+.dd-tile,.dd-tag{--ink:#53627b;--wash:#f2f5fa;background:var(--wash);color:var(--ink)}
+.dd-panel .late,.dd-tag.late{--ink:#b52744;--wash:#fff0f2}
+.dd-panel .today,.dd-tag.today{--ink:#9e5108;--wash:#fff5df}
+.dd-panel .soon,.dd-tag.soon{--ink:#284fc4;--wash:#edf2ff}
+.dd-panel .later,.dd-tag.later{--ink:#007759;--wash:#e6f8f0}
+.dd-tile{border:1px solid transparent;text-align:left;border-radius:12px;padding:14px;font-size:13px;font-weight:600;display:flex;flex-direction:column;justify-content:space-between;gap:9px}
+.dd-tile:hover,.dd-tile[aria-pressed=true]{border-color:currentColor}
+.dd-tile strong{font-size:25px;letter-spacing:-.04em}
+.dd-tag{display:inline-block;margin-top:5px;padding:4px 7px;border-radius:6px;font-size:12px;font-weight:600;line-height:1.4}
+.dd-detail,#deliveryWrap{padding:12px 14px;background:#f7f8fc;border-radius:12px;margin-top:10px}
+.dd-detail strong,.dd-detail small,#deliveryWrap small{display:block;margin:4px 0}
+#deliveryWrap input{min-width:0;max-width:100%}
+@media(max-width:768px){
+  .dd-grid{grid-template-columns:repeat(2,1fr);gap:7px;margin:10px 0}
+  .dd-tile{padding:11px;font-size:12px;gap:4px}
+  .dd-tile strong{font-size:22px}
+  .dd-tile:last-child{grid-column:span 2;flex-direction:row;align-items:center}
+  .dd-panel .text-btn{flex-shrink:0}
+  #deliveryList .split small{text-align:right}
+}
+@media(min-width:1100px){nav.tabs .tab{padding-inline:8px;gap:5px}}

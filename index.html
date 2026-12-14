@@ -329,11 +329,11 @@ tr.row-crit:hover{background:#ffeded!important}
   .legend .row.clickable{padding:9px 9px;margin:-9px -9px;min-height:40px;box-sizing:border-box}
 }
 </style>
-<link rel="stylesheet" href="phase.css?v=57">
+<link rel="stylesheet" href="phase.css?v=60">
 </head>
 <body>
 
-<header class="top">
+<header class="top" tabindex="-1">
   <div class="header-inner">
     <div class="brand">
       <div class="logo">
@@ -375,6 +375,9 @@ tr.row-crit:hover{background:#ffeded!important}
     <button id="syncBannerClose" title="Tutup">×</button>
   </div>
   <main id="main"></main>
+  <button id="backToTop" type="button" aria-label="Kembali ke atas" title="Kembali ke atas" hidden>
+    <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5m-7 7 7-7 7 7"/></svg>
+  </button>
   <nav id="dock" aria-label="Navigasi cepat"></nav>
   <dialog id="orderPanel" aria-labelledby="detailTitle"></dialog>
   <div class="toast" id="toast" role="status"></div>
@@ -3073,6 +3076,18 @@ document.addEventListener('keydown', function(e){
   var dc = document.getElementById('drillClose');
   if(dc) dc.addEventListener('click', closeDrill);
 })();
+
+const backToTop = document.getElementById('backToTop');
+function updateBackToTop(){
+  backToTop.hidden = window.scrollY < 300;
+}
+window.addEventListener('scroll', updateBackToTop, {passive:true});
+updateBackToTop();
+backToTop.addEventListener('click', function(){
+  document.querySelector('header.top').focus({preventScroll:true});
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({top:0, behavior:reduced ? 'instant' : 'smooth'});
+});
 
 /* scroll horizontal tab header dgn RODA MOUSE (mouse biasa tidak bisa swipe seperti trackpad) */
 (function(){

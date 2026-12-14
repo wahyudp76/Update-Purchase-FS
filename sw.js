@@ -3,9 +3,9 @@
    - index.html & sw.js & browserconfig.xml : selalu network-first (biar update kode langsung tampil)
    - aset statis (ikon/manifest)            : cache-first (cepat & aman)
    - data Google Sheets (cross-origin)      : tidak pernah di-cache (selalu network) */
-const CACHE = 'pfs-v59';
+const CACHE = 'pfs-v60';
 const STATIC = [
-  './phase.css?v=57',
+  './phase.css?v=60',
   './manifest.webmanifest',
   './browserconfig.xml',
   './icons/icon.svg?v=20',

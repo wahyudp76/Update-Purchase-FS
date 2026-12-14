@@ -1,6 +1,6 @@
 # Monitor Order PR & PO — Purchase Dashboard
 
-[Dashboard FS](https://wahyudp76.github.io/Update-Purchase-FS/) · GitHub Pages, HTML/CSS/JavaScript tanpa build. `index.html` membaca tab **Response** pada spreadsheet **Data Reservasi PR dan PO** lewat Google Visualization (GViz). `Code.gs` adalah backend terpisah untuk menulis data.
+[Dashboard FS](https://wahyudp76.github.io/Update-Purchase-FS/) · GitHub Pages, HTML/CSS/JavaScript tanpa build. `index.html` membaca tab order (nama utama **Response**) pada spreadsheet **Data Reservasi PR dan PO** lewat Google Visualization (GViz). `Code.gs` adalah backend terpisah untuk menulis data.
 
 ## Membaca indikator
 
@@ -22,7 +22,7 @@ Satu order = satu baris setelah deduplikasi isi identik, bukan jumlah barang ata
 
 Semua tipe mengikuti **penawaran vendor → PO → Delivery Date → penerimaan** setelah tahap PR dan approval masing-masing. `Delivery Date` adalah target kirim (bukan tanggal kedatangan aktual). Masukkan satu tanggal per baris; PO sama tidak menyalin jadwal ke baris lain. Kolom dapat berada di posisi mana saja. Gunakan tanggal Sheets dengan tampilan `dd/mm/yyyy`. Tidak ada pengisian mundur atau estimasi dari umur.
 
-- Deploy `Code.gs` versi 3.4 sebelum memakai input tanggal di web. Jika belum ada, header `Delivery Date` ditambahkan di kanan saat penyimpanan tanggal pertama. Tidak ada migrasi massal. Menghapus PO juga menghapus jadwal saat menyimpan dari web. Tanpa kolom ini dashboard tetap bisa membaca data lama.
+- Deploy `Code.gs` versi 3.5 sebelum memakai input tanggal di web. Jika belum ada, header `Delivery Date` ditambahkan di kanan saat penyimpanan tanggal pertama. Tidak ada migrasi massal. Menghapus PO juga menghapus jadwal saat menyimpan dari web. Tanpa kolom ini dashboard tetap bisa membaca data lama.
 - Menu **Delivery** (`?tab=delivery`) membagi order aktif ber-PO berdasarkan hari kalender WIB: lewat jadwal, hari ini, H-1 sampai H-7, lebih dari 7 hari dan tanpa tanggal valid. Satu kartu menghitung baris, bukan jumlah PO unik. Periode global tetap berdasarkan tanggal input. Klik kartu untuk filter, cari nomor/barang dan ekspor CSV hasilnya.
 - Sudah diterima dan batal keluar dari pemantauan. Sebagian tetap aktif. Tanpa bukti kirim aktual, tanggal yang lewat hanya memicu permintaan konfirmasi. Follow-up mendahulukan lewat jadwal, hari ini dan tujuh hari mendatang, lalu order tanpa jadwal berdasarkan umur, lalu jadwal lebih jauh. Aging tetap independen.
 
@@ -53,11 +53,17 @@ Baca saat halaman dibuka, saat Sync dan setelah simpan/hapus. **Tidak ada pollin
 
 **Batas privasi:** GViz harus dapat dibaca browser tanpa login. Snapshot yang tertanam dalam HTML juga dapat dibaca publik. Untuk data internal, gunakan layanan baca terautentikasi dan hilangkan snapshot sensitif sebelum publikasi. Jangan menyimpan rahasia dalam repo, URL, atau HTML.
 
+### Jika tab Response tidak ditemukan
+
+Apps Script 3.5 memeriksa file dan header sebenarnya pada GET `/exec`. Pastikan respons berisi `ok: true`, `sheetName` (nama tab order), `gid` dan `headers`. Dashboard membaca data menggunakan `gid` tersebut dan mengirimkannya kembali untuk verifikasi saat menyimpan. Setelah mengganti deployment atau tab, muat ulang halaman sebelum mengedit.
+
+Nama tab `Response` diprioritaskan, tanpa membedakan kapital dan spasi tepi. Jika tidak ada, hanya satu tab dengan header order yang sesuai boleh dipilih. `Delivery Date` dan `Nomor Reservasi` boleh belum tersedia. Bila beberapa tab cocok (misalnya arsip), beri nama **Response** pada tab data aktif, bukan judul file. Jika tab bernama Response ada tetapi header tidak cocok, periksa baris 1; aplikasi tidak akan menulis ke tab lain secara otomatis.
+
 ## Deployment
 
 1. **Frontend**: GitHub Pages dari `main` / root. `manifest.webmanifest`, `icons/`, `browserconfig.xml` dan `sw.js` mendukung instalasi PWA. Halaman network-first, aset cache-first, data spreadsheet tidak di-cache oleh service worker. Naikkan versi `CACHE` saat merilis perubahan. Untuk preview lokal: `python3 -m http.server 8000`. Halaman lokal tetap mengarah ke produksi; jangan uji tulis pada data asli.
 2. **Backend terpisah**: publikasi GitHub Pages tidak memperbarui Apps Script. Di proyek Apps Script yang sudah terhubung, salin `Code.gs`.
-3. Pilih **Deploy → Manage deployments → Edit → New version → Deploy** pada deployment yang sama agar URL tetap. Pastikan akun eksekusi hanya memiliki akses yang dibutuhkan dan batasi akses web app sesuai kebijakan organisasi. Cek GET URL deployment menunjukkan versi `3.4`. Tidak perlu menjalankan migrasi. Nonaktifkan deployment lama yang tidak lagi digunakan.
+3. Pilih **Deploy → Manage deployments → Edit → New version → Deploy** pada deployment yang sama agar URL tetap. Pastikan akun eksekusi hanya memiliki akses yang dibutuhkan dan batasi akses web app sesuai kebijakan organisasi. Cek GET URL deployment menunjukkan versi `3.5`. Tidak perlu menjalankan migrasi. Nonaktifkan deployment lama yang tidak lagi digunakan.
 Backend membatasi tujuan, nama kolom dan referensi baris. Penggantian tujuan lewat parameter URL tidak didukung. Jika pindah sumber, sesuaikan `SHEET_ID`, `SHEET_NAME`, `DEFAULT_SCRIPT_URL` di frontend dan pasangan `SHEET_ID_FALLBACK`, `SHEET_NAME_FALLBACK` di backend.
 
 ## Pengujian

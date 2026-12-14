@@ -480,7 +480,22 @@ tr.row-crit:hover{background:#ffeded!important}
 /* Sumber baca dan tujuan tulis harus sama; jangan terima override dari tautan. */
 var SHEET_ID = '1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0';
 var SHEET_NAME = 'Response';
-var GVURL = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/gviz/tq?tqx=out:json&sheet=' + encodeURIComponent(SHEET_NAME);
+var GVURL = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/gviz/tq?tqx=out:json&headers=1';
+var orderTab = null;
+function orderReadUrl(tab){
+  const target=tab?'&gid='+tab.gid:'&sheet='+encodeURIComponent(SHEET_NAME);
+  return GVURL + target + '&_cb=' + Date.now();
+}
+async function resolveTab(){
+  if(orderTab) return orderTab;
+  let info;
+  try{
+    const response=await fetchWithTimeout(SCRIPT_URL+'?_cb='+Date.now(),{cache:'no-store'},10000,'Timeout Apps Script');
+    info=await response.json();
+  }catch(e){ return null; } // GViz tetap dapat dibaca jika Apps Script tidak tersedia.
+  if(!info.ok) throw new Error(info.error || 'Tab order tidak dapat diverifikasi');
+  return Number.isInteger(info.gid) && info.gid>=0 ? info : null;
+}
 
 /* Snapshot offline (fallback saat gagal load / tanpa jaringan) — diperbarui 11 Nov 2026 dari sheet "Data Reservasi PR dan PO" (123 baris)
    Kolom: Timestamp, Tanggal, Divisi, Jenis Order, PR, PO, Approval1, Approval2, Keterangan, Keperluan, Status Kedatangan */
@@ -657,7 +672,7 @@ function deliverySummary(source){
     <button class="text-btn" data-delivery="all">${selected?'Semua jadwal':'Lihat jadwal →'}</button></div>
     <small>${nf(active.length)} order aktif · ${nf(new Set(active.map(r=>r.po)).size)} PO unik · ${wibDate.format(new Date())} WIB</small>
     <div class="dd-grid">${cards}</div>
-    ${active.length && count.get('missing')===active.length?'<p class="hint">Belum ada jadwal valid. Masukkan Delivery Date melalui Edit order atau kolom Delivery Date di sheet Response.</p>':''}<p class="hint">Delivery Date adalah target kirim pada PO. Lewat jadwal berarti perlu konfirmasi, bukan bukti vendor terlambat.</p></div>`;
+    ${active.length && count.get('missing')===active.length?'<p class="hint">Belum ada jadwal valid. Masukkan Delivery Date melalui Edit order atau kolom Delivery Date di tab order.</p>':''}<p class="hint">Delivery Date adalah target kirim pada PO. Lewat jadwal berarti perlu konfirmasi, bukan bukti vendor terlambat.</p></div>`;
 }
 function deliveryList(){
   const rows=deliveryRows();
@@ -781,7 +796,7 @@ function fetchWithTimeout(url, opts, ms, timeoutMsg){
 }
 
 function loadLive(urlOverride){
-  var url = urlOverride || GVURL;
+  var url = urlOverride || orderReadUrl(orderTab);
   return fetchWithTimeout(url, {cache:'no-store'}, 20000, 'Waktu tunggu sync habis (20 dtk)').then(function(res){
     if(!res.ok) throw new Error('HTTP '+res.status);
     return res.text();
@@ -791,7 +806,7 @@ function loadLive(urlOverride){
     if(start<0 || end<0) throw new Error('Format tidak dikenali');
     var data = JSON.parse(text.slice(start, end+1));
     if(data.status !== 'ok') throw new Error('status '+data.status);
-    var cols = data.table.cols.map(function(c){ return c.label; });
+    var cols = data.table.cols.map(function(c){ return String(c.label||'').trim(); });
     return data.table.rows.map(function(r, ri){
       var o = {};
       r.c.forEach(function(cell, i){
@@ -877,8 +892,9 @@ async function refresh(){
   btn.disabled = true;
   try{
     /* cache-bust: params unik tiap request agar hasil selalu segar */
-    var url = GVURL + '&_cb=' + Date.now();
-    var rows = await loadLive(url);
+    const tab=await resolveTab();
+    var rows = await loadLive(orderReadUrl(tab));
+    orderTab=tab;
     SYNC_ERROR = null;
     setRows(rows, true, null);
     toast('Sinkron sukses · '+ROWS.length+' baris'+ (DUPDROP>0?', '+DUPDROP+' duplikat diabaikan':'') +' · '+timeStr(LAST_SYNC)
@@ -937,11 +953,12 @@ function callScript(action, rowId, values, ref){
     method:'POST',
     /* text/plain wajib: membuat request jadi "simple request" (tanpa preflight CORS) */
     headers:{ 'Content-Type':'text/plain;charset=utf-8' },
-    body: JSON.stringify({ sheetId: SHEET_ID, sheetName: SHEET_NAME, action: action, rowId: rowId, values: values || {}, ref: ref || null })
+    body: JSON.stringify({ sheetId: SHEET_ID, sheetName: SHEET_NAME, gid: orderTab?.gid, action: action, rowId: rowId, values: values || {}, ref: ref || null })
   }, 30000, 'Server Apps Script tidak merespons (30 dtk)').then(function(r){ return r.text(); }).then(function(t){
     var j = null;
     try{ j = JSON.parse(t); }catch(e){ throw new Error('Respons bukan JSON: ' + String(t).slice(0,140)); }
     if(j && j.ok) return j;
+    if(j && /Sheet "Response" tidak ditemukan/.test(j.error||'')) throw new Error('Apps Script lama tidak menemukan tab Response. Deploy Code.gs v3.5 lalu muat ulang dashboard.');
     if(j && /tidak diizinkan: Delivery Date/.test(j.error||'')) throw new Error('Untuk menyimpan Delivery Date, perbarui deployment Apps Script ke versi 3.4.');
     throw new Error((j && j.error) ? j.error : 'Gagal (tanpa pesan dari server)');
   });
@@ -2646,7 +2663,7 @@ function openAddModal(){
   var vals = { fDivisi:'', fTgl: dd+'/'+mm+'/'+yyyy, fTipe:'PR MANUAL', fResv:'', fNoCapex:'', fPr:'', fPo:'', fDelivery:'', fJenis:'', fA1:'Belum', fA2:'Belum', fKeperluan:'', fArrival:'Belum', fKet:'' };
   Object.keys(vals).forEach(function(id){ document.getElementById(id).value = vals[id]; });
   syncTipeFields();
-  toggleModal(true, { note: 'Order baru akan ditulis <b>langsung ke spreadsheet</b> (tab "' + SHEET_NAME + '") melalui Google Apps Script. Isi nomor sesuai tipe: <b>Nomor PR</b> (PR MANUAL — tanpa reservasi), <b>Nomor Reservasi</b> (MO), atau <b>NO CAPEX</b> (CAPEX). Isi PR dan PO jika sudah terbit. Delivery Date tersedia setelah nomor PO diisi.' });
+  toggleModal(true, { note: 'Order baru akan ditulis <b>langsung ke spreadsheet</b> (tab "' + esc(orderTab?.sheetName || SHEET_NAME) + '") melalui Google Apps Script. Isi nomor sesuai tipe: <b>Nomor PR</b> (PR MANUAL — tanpa reservasi), <b>Nomor Reservasi</b> (MO), atau <b>NO CAPEX</b> (CAPEX). Isi PR dan PO jika sudah terbit. Delivery Date tersedia setelah nomor PO diisi.' });
 }
 
 function openEditModal(k){

@@ -96,25 +96,7 @@ header.top{
 .btn.primary:hover{background:#4338ca}
 .btn svg{width:15px;height:15px}
 
-/* ---------- Nav tabs ---------- */
-nav.tabs{
-  padding:0 22px;display:flex;gap:6px;overflow-x:auto;
-  border-bottom:1px solid var(--line);background:rgba(255,255,255,.7);
-  scrollbar-width:thin; /* scrollbar tipis terlihat — header tab bisa digeser dgn mouse */
-  scrollbar-color:#c3c8d4 transparent;
-}
-nav.tabs::-webkit-scrollbar{height:7px}
-nav.tabs::-webkit-scrollbar-track{background:transparent}
-nav.tabs::-webkit-scrollbar-thumb{background:#c3c8d4;border-radius:99px}
-nav.tabs::-webkit-scrollbar-thumb:hover{background:#a9b0c0}
-.tab{
-  display:inline-flex;align-items:center;gap:8px;padding:12px 15px;
-  font-size:13px;font-weight:600;color:var(--muted);border:none;background:none;
-  border-bottom:2.5px solid transparent;white-space:nowrap;transition:.15s;
-}
-.tab svg{width:16px;height:16px}
-.tab:hover{color:var(--txt)}
-.tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+/* Strip tab horizontal diganti: sidebar kiri di desktop + dock/sheet di HP (lihat phase.css) */
 
 /* ---------- Layout ---------- */
 main{padding:22px;max-width:1280px;margin:0 auto}
@@ -306,7 +288,6 @@ tr.row-crit:hover{background:#ffeded!important}
 @media(max-width:640px){
   .header-inner{padding:12px 14px}
   main{padding:14px}
-  nav.tabs{padding:0 8px}
   .search{min-width:100%}
 }
 
@@ -329,7 +310,7 @@ tr.row-crit:hover{background:#ffeded!important}
   .legend .row.clickable{padding:9px 9px;margin:-9px -9px;min-height:40px;box-sizing:border-box}
 }
 </style>
-<link rel="stylesheet" href="phase.css?v=60">
+<link rel="stylesheet" href="phase.css?v=61">
 </head>
 <body>
 
@@ -366,8 +347,9 @@ tr.row-crit:hover{background:#ffeded!important}
       </button>
     </div>
   </div>
-  <nav class="tabs" id="tabsNav"></nav>
 </header>
+
+<nav class="sidebar" id="sideNav" aria-label="Navigasi halaman"></nav>
 
   <div class="banner" id="syncBanner" style="display:none">
     <span>⚠</span>
@@ -378,6 +360,15 @@ tr.row-crit:hover{background:#ffeded!important}
   <button id="backToTop" type="button" aria-label="Kembali ke atas" title="Kembali ke atas" hidden>
     <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5m-7 7 7-7 7 7"/></svg>
   </button>
+  <!-- Navigasi HP: dock mengambang + sheet "Semua halaman" (meniru Field-Support-PG2) -->
+  <div class="more-scrim" id="moreScrim" aria-hidden="true"></div>
+  <section class="more-sheet" id="moreSheet" aria-label="Semua halaman" aria-hidden="true">
+    <div class="more-head">
+      <div><span class="more-eyebrow">Navigasi lengkap</span><h2>Semua halaman</h2></div>
+      <button type="button" class="more-close" id="moreClose" aria-label="Tutup navigasi lengkap">×</button>
+    </div>
+    <div class="more-grid" id="moreGrid"></div>
+  </section>
   <nav id="dock" aria-label="Navigasi cepat"></nav>
   <dialog id="orderPanel" aria-labelledby="detailTitle"></dialog>
   <div class="toast" id="toast" role="status"></div>
@@ -2303,22 +2294,63 @@ function renderTable(){
 }
 
 /* ============ RENDER SHELL ============ */
+/* Navigasi: sidebar kiri (desktop) dan dock + sheet "Semua halaman" (HP),
+   meniru pola Field-Support-PG2. Strip tab horizontal sudah tidak dipakai. */
+var NAV_GROUPS=[
+  {label:'Ringkasan', ids:['overview','delivery','follow']},
+  {label:'Analisa',   ids:['jenis','divisi','tipe','status','aging']},
+  {label:'Data',      ids:['kualitas','tabel']}
+];
+function moreNavOpen(){ return document.body.classList.contains('nav-more-open'); }
+function setMoreNav(open){
+  open=!!open;
+  document.body.classList.toggle('nav-more-open', open);
+  var sheet=document.getElementById('moreSheet');
+  var scrim=document.getElementById('moreScrim');
+  var btn=document.getElementById('moreBtn');
+  if(sheet) sheet.setAttribute('aria-hidden', open?'false':'true');
+  if(scrim) scrim.setAttribute('aria-hidden', open?'false':'true');
+  if(btn) btn.setAttribute('aria-expanded', open?'true':'false');
+  if(open){ var c=document.getElementById('moreClose'); if(c && c.focus) c.focus(); }
+}
+function navSvg(t, size){
+  return '<svg viewBox="0 0 24 24" width="'+size+'" height="'+size+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+t.icon+'</svg>';
+}
 function renderNav(){
-  var nav = document.getElementById('tabsNav');
-  nav.innerHTML = TABS.map(function(t){
-    return '<button class="tab'+(state.tab===t.id?' active':'')+'" data-tab="'+t.id+'"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+t.icon+'</svg>'+t.label+'</button>';
-  }).join('');
+  var side=document.getElementById('sideNav');
+  if(side){
+    side.innerHTML='<div class="side-kicker"><span class="side-orb"></span><span>Purchase FS</span><span class="side-version">v61</span></div>'
+      +NAV_GROUPS.map(function(g){
+        return '<div class="nav-group"><div class="nav-group-label">'+g.label+'</div>'
+          +g.ids.map(function(id){
+            var t=TABS.find(function(x){return x.id===id;});
+            var on=state.tab===id;
+            return '<button type="button" class="nav-item'+(on?' active':'')+'" data-tab="'+id+'"'+(on?' aria-current="page"':'')+'>'
+              +navSvg(t,18)+'<span>'+t.label+'</span></button>';
+          }).join('')
+          +'</div>';
+      }).join('')
+      +'<div class="sidebar-foot"><span class="side-live"><i></i> Sinkron manual</span><small>10 halaman · data langsung dari spreadsheet</small></div>';
+  }
+  var grid=document.getElementById('moreGrid');
+  if(grid){
+    grid.innerHTML=TABS.map(function(t){
+      var on=state.tab===t.id;
+      return '<button type="button" class="more-item'+(on?' active':'')+'" data-tab="'+t.id+'"'+(on?' aria-current="page"':'')+'>'
+        +navSvg(t,21)+'<span>'+t.label+'</span></button>';
+    }).join('');
+  }
   const dock=document.getElementById('dock');
   const quick=['overview','follow','add','tabel','menu'];
+  const labels=['Overview','Follow-up','Tambah','Tabel','Lainnya'];
   dock.innerHTML=quick.map(function(id,i){
     const t=TABS.find(t=>t.id===id);
     const active=id===state.tab || (id==='menu' && !quick.includes(state.tab));
-    const icon=t?t.icon:id==='add'?'<path d="M12 4v16M4 12h16"/>':'<path d="M4 6h16M4 12h16M4 18h16"/>';
-    return `<button ${t?'data-go="'+id+'"':'data-'+id} class="${active?'selected':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${icon}</svg>${['Home','Follow-up','Tambah','Order','Menu'][i]}</button>`;
+    const icon=t?t.icon:id==='add'?'<path d="M12 4v16M4 12h16"/>'
+      :'<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>';
+    const extra=id==='menu'?' id="moreBtn" aria-controls="moreSheet" aria-expanded="'+(moreNavOpen()?'true':'false')+'"':'';
+    return `<button type="button" ${t?'data-go="'+id+'"':'data-'+id}${extra} class="${active?'selected':''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg><span>${labels[i]}</span></button>`;
   }).join('');
-  /* tab aktif otomatis digulir agar terlihat (mis. setelah ganti tab) */
-  var act = nav.querySelector('.tab.active');
-  if(act && act.scrollIntoView){ try{ act.scrollIntoView({behavior:'smooth', inline:'nearest', block:'nearest'}); }catch(e){} }
 }
 
 function render(){
@@ -2922,7 +2954,7 @@ function updateGoogleSheet(rowId, mode, values, ref){
 
 /* ============ INIT ============ */
 function goToTab(tab){
-  document.getElementById('tabsNav').classList.remove('expanded');
+  setMoreNav(false);
   state.tab=tab;
   render();
   window.scrollTo(0,0);
@@ -2981,8 +3013,8 @@ document.addEventListener('click',function(e){
   if(d.clear){ state.ovF[d.clear]='all'; render(); }
   if(d.switch!==undefined){ state.phoneTable=!state.phoneTable; render(); }
   if(d.filters!==undefined){ state.filtersOpen=!state.filtersOpen; render(); }
-  if(d.menu===undefined) document.getElementById('tabsNav').classList.remove('expanded');
-  if(d.menu!==undefined) document.getElementById('tabsNav').classList.toggle('expanded');
+  if(d.menu===undefined) setMoreNav(false);
+  if(d.menu!==undefined) setMoreNav(!moreNavOpen());
   if(d.add!==undefined) openAddModal();
 });
 
@@ -3064,7 +3096,7 @@ document.addEventListener('change', function(e){
   }
 });
 document.addEventListener('keydown', function(e){
-  if(e.key==='Escape'){ if(panel.open) return; document.getElementById('tabsNav').classList.remove('expanded'); closeDrill(); return; }
+  if(e.key==='Escape'){ if(panel.open) return; setMoreNav(false); closeDrill(); return; }
   if(e.key==='Enter'){
     var el = e.target && e.target.closest ? e.target.closest('[data-drill]') : null;
     if(el){ e.preventDefault(); openDrill(el.getAttribute('data-drill')); }
@@ -3089,23 +3121,10 @@ backToTop.addEventListener('click', function(){
   window.scrollTo({top:0, behavior:reduced ? 'instant' : 'smooth'});
 });
 
-/* scroll horizontal tab header dgn RODA MOUSE (mouse biasa tidak bisa swipe seperti trackpad) */
-(function(){
-  var nav = document.getElementById('tabsNav');
-  if(!nav) return;
-  nav.addEventListener('wheel', function(e){
-    if(Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; /* gestur trackpad / shift+wheel: biarkan default */
-    var max = nav.scrollWidth - nav.clientWidth;
-    if(max <= 0) return; /* semua tab sudah muat */
-    /* normalisasi: Firefox kadang mengirim "lines" (deltaMode 1), bukan piksel */
-    var dy = e.deltaY * (e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? nav.clientWidth : 1));
-    var goingRight = dy > 0;
-    var can = goingRight ? (max - nav.scrollLeft) > 0.5 : nav.scrollLeft > 0.5;
-    if(!can) return; /* sudah di ujung → jangan kunci scroll halaman */
-    e.preventDefault();
-    nav.scrollLeft = Math.max(0, Math.min(max, nav.scrollLeft + dy));
-  }, { passive:false });
-})();
+/* tutup sheet navigasi HP: tombol ×, scrim, dan saat layar melebar ke desktop */
+document.getElementById('moreClose').addEventListener('click', function(){ setMoreNav(false); });
+document.getElementById('moreScrim').addEventListener('click', function(){ setMoreNav(false); });
+window.addEventListener('resize', function(){ if(window.innerWidth>768) setMoreNav(false); });
 
 /* init dengan snapshot dulu agar cepat tampil */
 setRows(loadFromSnapshot(), false, null);

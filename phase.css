@@ -5,7 +5,7 @@ button{color:inherit}
 button:focus-visible,select.select:focus-visible,.search:focus-within{outline:3px solid #8994ff;outline-offset:2px}
 [hidden],#dock,.phone-orders{display:none!important}
 header.top{background:white;box-shadow:0 2px 8px #26396005}
-.header-inner,nav.tabs{max-width:1280px;margin:auto}
+.header-inner{max-width:1280px;margin:auto}
 .header-inner{padding-block:15px}
 .brand .logo{width:43px;height:43px;border-radius:12px}
 .brand .logo img{width:34px;height:34px}
@@ -16,9 +16,6 @@ header.top{background:white;box-shadow:0 2px 8px #26396005}
 #addBtn{order:2}
 #syncPill{border:none;color:#50617c}
 #qaPill{font-weight:600!important}
-nav.tabs{border-top:1px solid #f3f4f9;border-bottom:0;gap:3px}
-.tab{padding:14px 12px;gap:7px;font-size:12.5px}
-.tab.active{background:linear-gradient(transparent,#f2f3ff)}
 main{padding-top:25px;padding-bottom:64px}
 .card,.grid>*,.page-head>div{min-width:0}
 .card{padding:21px}
@@ -107,7 +104,7 @@ body:has(dialog[open]){overflow:hidden}
   .header-inner{gap:8px}.header-actions{gap:5px}
   #refreshBtn,#exportBtn,#installBtn{font-size:0;gap:0;padding:10px}
   .metrics,.panels{gap:12px}.card{padding:16px}
-  .ring-row{gap:5%}.bands button{font-size:12px}.tab{padding-inline:10px}
+  .ring-row{gap:5%}.bands button{font-size:12px}
 }
 @media(max-width:850px){
   .panels{grid-template-columns:1fr 1fr}.ring-row{gap:4%}.card h3{font-size:14px}
@@ -123,7 +120,7 @@ body:has(dialog[open]){overflow:hidden}
 #backToTop:hover{background:#303ab5}
 #backToTop:focus-visible{outline:3px solid var(--txt);outline-offset:3px}
 @media(max-width:768px){
-  #backToTop{right:14px;bottom:calc(80px + env(safe-area-inset-bottom))}
+  #backToTop{right:14px;bottom:calc(86px + env(safe-area-inset-bottom))}
   main{padding:18px 14px calc(96px + env(safe-area-inset-bottom))}
   .header-inner{padding:10px 14px;gap:6px 2px}.header-actions{display:contents}
   .brand{margin-right:auto}.header-inner #refreshBtn,.header-inner #exportBtn,.header-inner #installBtn{border:none;padding:9px;order:0}
@@ -131,13 +128,14 @@ body:has(dialog[open]){overflow:hidden}
   #syncPill,#qaPill{order:3;font-size:11px;min-height:26px;padding:4px 8px}
   .header-inner:after{content:'';width:100%;order:2;height:0;margin-top:-6px}
   #qaPill{margin-left:auto}
-  nav.tabs{display:none}nav.tabs.expanded{display:grid;grid-template-columns:1fr 1fr;position:fixed;bottom:calc(68px + env(safe-area-inset-bottom));left:8px;right:8px;background:white;box-shadow:0 6px 36px #17254429;border:1px solid var(--line);border-radius:16px;padding:8px;max-height:65dvh;overflow:auto}
   header.top{backdrop-filter:none;z-index:54}
-  .tab{font-size:12px;white-space:normal;text-align:left;padding:13px 7px}
-  #dock{position:fixed;bottom:0;inset-inline:0;display:grid!important;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);background:white;z-index:55;box-shadow:0 -4px 16px #26396008;padding-bottom:env(safe-area-inset-bottom)}
-  #dock button{background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;color:var(--muted);font-weight:600;height:64px}
-  #dock button.selected{color:var(--accent)}#dock svg{width:22px;height:22px}
-  #dock button[data-add] svg{background:var(--accent);border-radius:12px;padding:8px;width:36px;height:36px;color:white;margin-top:-10px}
+  /* dock mengambang ala Field-Support-PG2: 4 halaman cepat + tombol Lainnya */
+  #dock{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:6px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(247,250,255,.96));z-index:55;box-shadow:0 14px 32px -22px rgba(36,61,118,.62)}
+  #dock button{min-height:54px;border:0;border-radius:15px;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:var(--muted);font-weight:700;padding:5px 2px}
+  #dock button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #dock button.selected{color:var(--accent);background:linear-gradient(150deg,rgba(65,75,209,.13),rgba(14,165,233,.08))}
+  #dock svg{width:21px;height:21px}
+  #dock button[data-add] svg{background:var(--accent);border-radius:12px;padding:7px;width:34px;height:34px;color:white;margin-top:-8px;box-shadow:0 6px 14px -6px rgba(65,75,209,.55)}
   h2{font-size:21px}.page-head{margin-bottom:14px}.page-head small{font-size:11px}
   .global-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:9px}
   select.select{max-width:100%;font-size:12px;padding:7px}
@@ -198,4 +196,65 @@ body:has(dialog[open]){overflow:hidden}
   .dd-panel .text-btn{flex-shrink:0}
   #deliveryList .split small{text-align:right}
 }
-@media(min-width:1100px){nav.tabs .tab{padding-inline:8px;gap:5px}}
+
+
+/* ============ NAVIGASI: sidebar kiri (desktop) + dock/sheet "Semua halaman" (HP) ============
+   Meniru pola Field-Support-PG2: sidebar berkelompok di desktop, dock mengambang
+   dan bottom-sheet berisi semua halaman di HP. Strip tab horizontal sudah dihapus. */
+.sidebar{display:none}
+.more-scrim{position:fixed;inset:0;z-index:66;background:rgba(16,26,47,.42);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .24s,visibility .24s}
+.more-sheet{position:fixed;left:0;right:0;bottom:0;z-index:68;max-height:80vh;overflow-y:auto;padding:18px 18px calc(20px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;background:linear-gradient(160deg,rgba(255,255,255,.99),rgba(245,248,255,.97));border:1px solid var(--line);box-shadow:0 -18px 42px -28px rgba(16,26,47,.65);opacity:0;visibility:hidden;transform:translateY(18px);transition:opacity .24s,transform .24s,visibility .24s}
+@media(max-width:768px){
+  body.nav-more-open{overflow:hidden}
+  body.nav-more-open .more-scrim{opacity:1;visibility:visible;pointer-events:auto}
+  body.nav-more-open .more-sheet{opacity:1;visibility:visible;transform:translateY(0)}
+}
+.more-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.more-eyebrow{font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;color:var(--accent)}
+.more-head h2{font-size:19px;letter-spacing:-.02em;margin-top:2px}
+.more-close{width:42px;height:42px;border-radius:13px;border:1px solid var(--line);background:#fff;color:var(--muted);font-size:20px;line-height:1;display:grid;place-items:center;cursor:pointer}
+.more-close:hover{background:#f1f5f9;color:var(--txt)}
+.more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.more-item{min-height:58px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.72);color:#374151;display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:12.5px;font-weight:600;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+.more-item svg{width:21px;height:21px;flex-shrink:0;color:var(--accent)}
+.more-item span{min-width:0;overflow-wrap:anywhere}
+.more-item:hover{background:#fff;border-color:#c9cdd6}
+.more-item.active,.more-item[aria-current="page"]{border-color:rgba(65,75,209,.34);background:linear-gradient(120deg,rgba(65,75,209,.13),rgba(14,165,233,.09));color:var(--txt)}
+@media(min-width:769px){
+  .more-scrim,.more-sheet{display:none!important}
+  .sidebar{
+    display:flex;flex-direction:column;gap:7px;
+    position:fixed;left:16px;top:94px;bottom:16px;width:234px;z-index:45;
+    padding:14px 12px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#c3c8d4 transparent;
+    background:linear-gradient(165deg,rgba(255,255,255,.98),rgba(247,250,255,.95));
+    border:1px solid var(--line);border-radius:20px;
+    box-shadow:0 16px 38px -28px rgba(36,61,118,.55);
+  }
+  .sidebar::-webkit-scrollbar{width:5px}
+  .sidebar::-webkit-scrollbar-track{background:transparent}
+  .sidebar::-webkit-scrollbar-thumb{background:#c3c8d4;border-radius:999px}
+  .side-kicker{display:flex;align-items:center;gap:9px;padding:2px 8px 10px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.13em;color:var(--muted)}
+  .side-orb{width:10px;height:10px;border-radius:50%;background:conic-gradient(from 120deg,var(--accent),#0ea5e9,var(--accent));box-shadow:0 0 0 4px rgba(65,75,209,.10)}
+  .side-version{margin-left:auto;padding:2px 8px;border-radius:999px;background:rgba(65,75,209,.10);color:var(--accent);font-size:10px;letter-spacing:.05em}
+  .nav-group{display:grid;gap:3px;margin-bottom:8px}
+  .nav-group-label{padding:7px 10px 4px;font-size:10px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.12em}
+  .sidebar .nav-item{position:relative;width:100%;min-height:42px;display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid transparent;border-radius:12px;background:transparent;color:#4b5568;font-size:13px;font-weight:600;text-align:left;cursor:pointer;transition:background .18s,color .18s,border-color .18s,transform .18s,box-shadow .18s}
+  .sidebar .nav-item svg{width:18px;height:18px;flex-shrink:0;color:#94a3b8;transition:color .18s,transform .18s}
+  .sidebar .nav-item:hover{background:rgba(65,75,209,.07);color:var(--txt);transform:translateX(2px)}
+  .sidebar .nav-item:hover svg{color:var(--accent)}
+  .sidebar .nav-item.active,.sidebar .nav-item[aria-current="page"]{background:linear-gradient(100deg,rgba(65,75,209,.14),rgba(14,165,233,.10));color:var(--txt);border-color:rgba(65,75,209,.20);box-shadow:0 8px 20px -14px rgba(65,75,209,.9)}
+  .sidebar .nav-item.active::before,.sidebar .nav-item[aria-current="page"]::before{content:"";position:absolute;left:-12px;top:9px;bottom:9px;width:3px;border-radius:0 4px 4px 0;background:linear-gradient(180deg,var(--accent),#0ea5e9)}
+  .sidebar .nav-item.active svg,.sidebar .nav-item[aria-current="page"] svg{color:var(--accent);transform:scale(1.06)}
+  .sidebar-foot{margin-top:auto;padding:11px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.6);display:grid;gap:4px}
+  .side-live{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--txt)}
+  .side-live i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px rgba(16,185,129,.12)}
+  .sidebar-foot small{font-size:10.5px;color:var(--muted);line-height:1.4}
+  /* konten digeser ke kanan agar tidak tertimpa sidebar */
+  .header-inner{margin-left:266px}
+  main{margin-left:266px}
+  .banner{margin-left:266px}
+}
+@media(min-width:769px) and (max-width:1040px){
+  .sidebar{left:12px;width:204px}
+  .header-inner,main,.banner{margin-left:230px}
+}

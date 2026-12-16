@@ -32,7 +32,7 @@ Halaman Overview menampilkan empat KPI, progres pengadaan, umur order aktif dan 
 
 - Buka nama barang, tombol **Detail** atau ikon mata untuk melihat nomor, status, timeline, daftar barang dan keterangan. Timeline mencerminkan kelengkapan saat ini, bukan histori bertanggal. Penerimaan sebagian memprioritaskan pemeriksaan sisa pengiriman.
 - Tekan nomor untuk menyalin atau pilih **Salin detail**. Pesan follow-up dapat disunting dan disalin; catatan internal tidak disertakan otomatis. **Buka WhatsApp** menyerahkan teks yang tampil ke WhatsApp melalui tautan. Periksa informasi sebelum membuka tautan, lalu pilih penerima dan kirim secara manual. Draf tidak disimpan.
-- Pada HP gunakan navigasi bawah dan **Menu** untuk modul lainnya. Di Tabel Detail, **Tampilkan tabel** mengembalikan tampilan kolom dan pengurutan. CSS responsif berada di `phase.css`; samakan versi URL stylesheet di `index.html` dan `sw.js` saat mengubahnya.
+- Navigasi memakai sidebar kiri berkelompok di desktop (strip tab di header sudah dihapus). Pada HP gunakan navigasi bawah mengambang dan **Lainnya** untuk membuka sheet **Semua halaman**. Di Tabel Detail, **Tampilkan tabel** mengembalikan tampilan kolom dan pengurutan. CSS responsif berada di `phase.css`; samakan versi URL stylesheet di `index.html` dan `sw.js` saat mengubahnya.
 
 
 ### Aging Order

@@ -223,3 +223,14 @@ test('MO: nomor reservasi tetap terlihat dan boleh kosong saat tambah maupun edi
   set('fResv','12345');
   assert.equal(d.buildVals()['Nomor Reservasi'],'12345');
 });
+
+test('konsistensi versi cache: index.html ?v=N == sw.js pfs-vN == precache',()=>{
+  const sw=fs.readFileSync('sw.js','utf8');
+  const cssV=/phase\.css\?v=(\d+)/.exec(html)[1];
+  const swV=/pfs-v(\d+)/.exec(sw)[1];
+  const swCssV=/phase\.css\?v=(\d+)/.exec(sw)[1];
+  assert.equal(cssV,swV);
+  assert.equal(cssV,swCssV);
+  const sideV=/class="side-version">v(\d+)</.exec(html)[1];
+  assert.equal(sideV,cssV);
+});

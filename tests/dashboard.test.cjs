@@ -234,3 +234,11 @@ test('konsistensi versi cache: index.html ?v=N == sw.js pfs-vN == precache',()=>
   const sideV=/class="side-version">v(\d+)</.exec(html)[1];
   assert.equal(sideV,cssV);
 });
+
+test('baris kosong penuh dari GViz tidak dihitung sebagai order',()=>{
+  const d=dashboard();
+  const kosong=d.normalize({});
+  const spasi=d.normalize({'Tanggal Input Reservasi':'  ','Divisi':' '});
+  assert.equal(d.dedupeRows([kosong,spasi,d.normalize(mo),d.normalize(mo)]).length,1);
+  assert.equal(d.dedupeRows([d.normalize(mo)]).length,1);
+});

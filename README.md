@@ -22,7 +22,7 @@ Satu order = satu baris setelah deduplikasi isi identik, bukan jumlah barang ata
 
 Semua tipe mengikuti **penawaran vendor → PO → Delivery Date → penerimaan** setelah tahap PR dan approval masing-masing. `Delivery Date` adalah target kirim (bukan tanggal kedatangan aktual). Masukkan satu tanggal per baris; PO sama tidak menyalin jadwal ke baris lain. Kolom dapat berada di posisi mana saja. Gunakan tanggal Sheets dengan tampilan `dd/mm/yyyy`. Tidak ada pengisian mundur atau estimasi dari umur.
 
-- Deploy `Code.gs` versi 3.5 sebelum memakai input tanggal di web. Jika belum ada, header `Delivery Date` ditambahkan di kanan saat penyimpanan tanggal pertama. Tidak ada migrasi massal. Menghapus PO juga menghapus jadwal saat menyimpan dari web. Tanpa kolom ini dashboard tetap bisa membaca data lama.
+- Deploy `Code.gs` versi terbaru di repo (v3.6) sebelum memakai input tanggal di web. Dashboard tetap kompatibel dengan deployment v3.5; v3.6 hanya menambah whitelist nilai dropdown dan validasi tanggal di server. Jika belum ada, header `Delivery Date` ditambahkan di kanan saat penyimpanan tanggal pertama. Tidak ada migrasi massal. Menghapus PO juga menghapus jadwal saat menyimpan dari web. Tanpa kolom ini dashboard tetap bisa membaca data lama.
 - Menu **Delivery** (`?tab=delivery`) membagi order aktif ber-PO berdasarkan hari kalender WIB: lewat jadwal, hari ini, H-1 sampai H-7, lebih dari 7 hari dan tanpa tanggal valid. Satu kartu menghitung baris, bukan jumlah PO unik. Periode global tetap berdasarkan tanggal input. Klik kartu untuk filter, cari nomor/barang dan ekspor CSV hasilnya.
 - Sudah diterima dan batal keluar dari pemantauan. Sebagian tetap aktif. Tanpa bukti kirim aktual, tanggal yang lewat hanya memicu permintaan konfirmasi. Follow-up mendahulukan lewat jadwal, hari ini dan tujuh hari mendatang, lalu order tanpa jadwal berdasarkan umur, lalu jadwal lebih jauh. Aging tetap independen.
 
@@ -55,7 +55,7 @@ Baca saat halaman dibuka, saat Sync dan setelah simpan/hapus. **Tidak ada pollin
 
 ### Jika tab Response tidak ditemukan
 
-Apps Script 3.5 memeriksa file dan header sebenarnya pada GET `/exec`. Pastikan respons berisi `ok: true`, `sheetName` (nama tab order), `gid` dan `headers`. Dashboard membaca data menggunakan `gid` tersebut dan mengirimkannya kembali untuk verifikasi saat menyimpan. Setelah mengganti deployment atau tab, muat ulang halaman sebelum mengedit.
+Apps Script (deployment v3.5/v3.6) memeriksa file dan header sebenarnya pada GET `/exec`. Pastikan respons berisi `ok: true`, `sheetName` (nama tab order), `gid` dan `headers`. Dashboard membaca data menggunakan `gid` tersebut dan mengirimkannya kembali untuk verifikasi saat menyimpan. Setelah mengganti deployment atau tab, muat ulang halaman sebelum mengedit.
 
 Nama tab `Response` diprioritaskan, tanpa membedakan kapital dan spasi tepi. Jika tidak ada, hanya satu tab dengan header order yang sesuai boleh dipilih. `Delivery Date` dan `Nomor Reservasi` boleh belum tersedia. Bila beberapa tab cocok (misalnya arsip), beri nama **Response** pada tab data aktif, bukan judul file. Jika tab bernama Response ada tetapi header tidak cocok, periksa baris 1; aplikasi tidak akan menulis ke tab lain secara otomatis.
 
@@ -63,9 +63,26 @@ Nama tab `Response` diprioritaskan, tanpa membedakan kapital dan spasi tepi. Jik
 
 1. **Frontend**: GitHub Pages dari `main` / root. `manifest.webmanifest`, `icons/`, `browserconfig.xml` dan `sw.js` mendukung instalasi PWA. Halaman network-first, aset cache-first, data spreadsheet tidak di-cache oleh service worker. Naikkan versi `CACHE` saat merilis perubahan. Untuk preview lokal: `python3 -m http.server 8000`. Halaman lokal tetap mengarah ke produksi; jangan uji tulis pada data asli.
 2. **Backend terpisah**: publikasi GitHub Pages tidak memperbarui Apps Script. Di proyek Apps Script yang sudah terhubung, salin `Code.gs`.
-3. Pilih **Deploy → Manage deployments → Edit → New version → Deploy** pada deployment yang sama agar URL tetap. Pastikan akun eksekusi hanya memiliki akses yang dibutuhkan dan batasi akses web app sesuai kebijakan organisasi. Cek GET URL deployment menunjukkan versi `3.5`. Tidak perlu menjalankan migrasi. Nonaktifkan deployment lama yang tidak lagi digunakan.
+3. Pilih **Deploy → Manage deployments → Edit → New version → Deploy** pada deployment yang sama agar URL tetap. Pastikan akun eksekusi hanya memiliki akses yang dibutuhkan dan batasi akses web app sesuai kebijakan organisasi. Cek GET URL deployment menunjukkan versi terbaru (`3.6` setelah `Code.gs` repo disalin dan deployment baru dibuat pada URL yang sama). Tidak perlu menjalankan migrasi. Nonaktifkan deployment lama yang tidak lagi digunakan.
 Backend membatasi tujuan, nama kolom dan referensi baris. Penggantian tujuan lewat parameter URL tidak didukung. Jika pindah sumber, sesuaikan `SHEET_ID`, `SHEET_NAME`, `DEFAULT_SCRIPT_URL` di frontend dan pasangan `SHEET_ID_FALLBACK`, `SHEET_NAME_FALLBACK` di backend.
 
 ## Pengujian
 
 `node --test` (Node.js 20+, tanpa dependensi). Pengujian memakai data simulasi dan snapshot lokal tanpa memanggil spreadsheet. Untuk uji integrasi tulis, pakai spreadsheet salinan dan deployment Apps Script pengujian.
+
+## Peningkatan v64–v65 (audit struktur & workflow)
+
+- **Sinkron live paralel**: data GViz dibaca langsung via `gid` fallback/tercache tanpa menunggu `resolveTab()` (cold-start Apps Script bisa beberapa detik); verifikasi `gid` tetap dilakukan server pada setiap POST.
+- **Baris kosong penuh** dari GViz tidak lagi terhitung sebagai order; pesan pill membedakan duplikat vs baris kosong diabaikan.
+- **UX modal**: `Esc` menutup modal Tambah/Edit, fokus awal ke Tanggal, Tab terperangkap di dalam modal, gagal simpan/hapus tampil sebagai toast (tanpa `alert()`), fallback salin tanpa `window.prompt()`.
+- **URL per tab** selalu sinkron (`?tab=...`, tombol Back jalan); klik kartu divisi ikut memperbaruinya. **Filter global tersimpan** di perangkat (`localStorage`, sama seperti ambang aging). Halaman **sync ulang otomatis** saat tab kembali terlihat bila data >5 menit (tanpa polling). Tampilan **cetak** bersih dari navigasi/tombol.
+- **Umur order** dihitung menurut hari kalender WIB (selaras Delivery Date). Precache service worker dipangkas (icon 1024 & duplikat 512 dikeluarkan dari precache; file tetap dipakai manifest).
+- **`Code.gs` v3.6** (di repo, menunggu deploy manual): whitelist nilai dropdown (`ENUMS`, termasuk nilai approval lama agar edit baris lama tidak gagal) dan validasi tanggal nyata `dd/mm/yyyy` di server.
+
+## Rencana pengembangan (belum dikerjakan)
+
+- Mode gelap (variabel CSS sudah terpusat; perlu audit warna hard-coded).
+- Aksi massal (mis. tandai beberapa order sekaligus) — perlu endpoint batch di `Code.gs`.
+- Riwayat/audit trail perubahan order (sheet log baru via Apps Script).
+- Ringkasan terjadwal (trigger mingguan Apps Script ke email/WhatsApp) — perlu konfigurasi trigger & kredensial.
+- Eksternalisasi snapshot ke file JS terpisah yang di-cache service worker bila jumlah baris mendekati ±1.000 (snapshot inline kini ±208 byte/baris).

@@ -242,3 +242,37 @@ test('baris kosong penuh dari GViz tidak dihitung sebagai order',()=>{
   assert.equal(d.dedupeRows([kosong,spasi,d.normalize(mo),d.normalize(mo)]).length,1);
   assert.equal(d.dedupeRows([d.normalize(mo)]).length,1);
 });
+
+test('backend v3.6: whitelist enum dropdown dan validasi tanggal input',()=>{
+  const ctx=vm.createContext({});
+  vm.runInContext(fs.readFileSync('Code.gs','utf8'),ctx);
+  const post=body=>ctx.handlePost({postData:{contents:JSON.stringify(body)}});
+  const base={Divisi:'PG2','Jenis Order':'Bearing','Tanggal Input Reservasi':'01/11/2026','Tipe Order':'MO','Keperluan Order':'Kantor','Status Kedatangan':'Belum','Approval 1':'Sudah','Approval 2':'Belum'};
+  assert.throws(()=>post({action:'add',values:{...base,Divisi:'XXX'}}),/Divisi/);
+  assert.throws(()=>post({action:'add',values:{...base,'Tipe Order':'OHC'}}),/Tipe Order/);
+  assert.throws(()=>post({action:'add',values:{...base,'Status Kedatangan':'Ngawur'}}),/Status Kedatangan/);
+  assert.throws(()=>post({action:'add',values:{...base,'Approval 1':'Mungkin'}}),/Approval 1/);
+  assert.throws(()=>post({action:'add',values:{...base,'Keperluan Order':'Lainnya'}}),/Keperluan Order/);
+  assert.throws(()=>post({action:'add',values:{...base,'Tanggal Input Reservasi':'31/02/2026'}}),/Tanggal Input Reservasi tidak valid/);
+  assert.throws(()=>post({action:'add',values:{...base,'Tanggal Input Reservasi':'2026-11-01'}}),/Tanggal Input Reservasi tidak valid/);
+  /* nilai sah & nilai approval lama lolos validasi, lalu gagal di tahap sheet (mock kosong) */
+  assert.throws(()=>post({action:'add',values:base}),/SpreadsheetApp/);
+  assert.throws(()=>post({action:'add',values:{...base,'Approval 1':'Disetujui'}}),/SpreadsheetApp/);
+});
+test('umur dihitung memakai hari WIB, bukan zona waktu perangkat',()=>{
+  const d=dashboard();
+  const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'});
+  const todayWib=fmt.format(new Date());
+  assert.equal(d.daysAgo(d.parseDMY(todayWib)),0);
+  const base=d.parseDMY(todayWib); const y=new Date(base); y.setDate(y.getDate()-1);
+  const pad=n=>String(n).padStart(2,'0');
+  assert.equal(d.daysAgo(d.parseDMY(pad(y.getDate())+'/'+pad(y.getMonth()+1)+'/'+y.getFullYear())),1);
+});
+test('filter global tersimpan dimuat dari localStorage',()=>{
+  const saved=JSON.stringify({div:'FM4',st:'Belum',kep:'Kantor',tipe:'MO',per:'30'});
+  const ctx=vm.createContext({location:{search:''},localStorage:{getItem:()=>saved,setItem:()=>{}}});
+  vm.runInContext(script.slice(script.indexOf("'use strict'"),script.indexOf('/* ============ INIT')),ctx);
+  assert.equal(ctx.state.ovF.div,'FM4');
+  assert.equal(ctx.state.ovF.tipe,'MO');
+  assert.equal(ctx.state.ovF.per,'30');
+});

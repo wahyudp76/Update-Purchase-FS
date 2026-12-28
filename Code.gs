@@ -3,11 +3,14 @@
  *  Menerima aksi ADD / EDIT / DELETE dari dashboard (GitHub Pages)
  *  lalu menuliskannya ke Google Spreadsheet yang sama.
  *
- *  v3.5 — tanpa PIN. Akses tulis mengikuti izin deployment web app.
+ *  v3.6 — tanpa PIN. Akses tulis mengikuti izin deployment web app.
+ *  v3.6 menambah validasi server: whitelist nilai dropdown (ENUMS) dan
+ *  validasi format Tanggal Input Reservasi. Dashboard tetap kompatibel
+ *  dengan deployment v3.5 (validasi ini hanya menambah penolakan).
  *  Lihat README untuk langkah pembaruan dan format sheet.
  ************************************************************************/
 
-var VERSION = '3.5';
+var VERSION = '3.6';
 var SHEET_ID_FALLBACK = '1VW8t_bphHBQ7HxFpiv3S5plFgpkoBIO5xc4yaBi6gI0'; /* spreadsheet baru "Data Reservasi PR dan PO" */
 var SHEET_NAME_FALLBACK = 'Response';
 
@@ -29,6 +32,30 @@ var HEADERS = [
   'Tipe Order',
   'NO CAPEX'
 ];
+
+/* Whitelist nilai dropdown — selaras opsi form web/Google Form. Nilai approval
+ * lama (mis. "Disetujui") tetap diterima agar edit baris lama tidak gagal.
+ * Nilai kosong dilewati (dicek oleh validasi wajib di bawah / dipertahankan). */
+var ENUMS = {
+  'Divisi': ['PG2','FM4','OP2'],
+  'Tipe Order': ['PR MANUAL','MO','CAPEX'],
+  'Keperluan Order': ['Kantor','Spareparts Engine','Spareparts Irrigator','Spareparts Sumur Bor','Unit inventaris','Lain - lain'],
+  'Approval 1': ['Sudah','Belum','Disetujui','Tidak disetujui','Setuju','Tidak setuju','OK','Yes','Selesai'],
+  'Approval 2': ['Sudah','Belum','Disetujui','Tidak disetujui','Setuju','Tidak setuju','OK','Yes','Selesai'],
+  'Status Kedatangan': ['Sudah','Proses','Sebagian','Belum','Batal']
+};
+function enumAllowed(field, value) {
+  var v = String(value == null ? '' : value).trim().toLowerCase();
+  if (v === '') return true;
+  return ENUMS[field].some(function(x){ return x.toLowerCase() === v; });
+}
+/* Tanggal Input Reservasi harus tanggal kalender nyata berformat dd/mm/yyyy (1–2 digit hari/bulan). */
+function validDateDMY(s) {
+  var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(s || '').trim());
+  if (!m) return false;
+  var d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1]));
+  return d.getUTCFullYear() === +m[3] && d.getUTCMonth() === (+m[2] - 1) && d.getUTCDate() === +m[1];
+}
 
 // Delivery Date dan Nomor Reservasi dapat ditambahkan ke data lama saat simpan.
 function hasOrderHeaders(sheet) {
@@ -110,8 +137,11 @@ function handlePost(e) {
     Object.keys(values).forEach(function(k){
       if (HEADERS.indexOf(k) < 0 || typeof values[k] !== 'string' || /^\s*=/.test(values[k]))
         throw new Error('Kolom atau nilai tidak diizinkan: ' + k);
+      if (ENUMS[k] && !enumAllowed(k, values[k]))
+        throw new Error('Nilai tidak diizinkan untuk kolom ' + k + ': ' + values[k]);
     });
     if (!values.Divisi || !values['Jenis Order'] || !values['Tanggal Input Reservasi']) throw new Error('Order tidak lengkap');
+    if (!validDateDMY(values['Tanggal Input Reservasi'])) throw new Error('Tanggal Input Reservasi tidak valid — gunakan dd/mm/yyyy');
   }
   var sheet = orderSheet();
   // GID hanya untuk verifikasi, bukan pemilihan tujuan dari klien.

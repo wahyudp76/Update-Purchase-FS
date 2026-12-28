@@ -258,3 +258,11 @@ body:has(dialog[open]){overflow:hidden}
   .sidebar{left:12px;width:204px}
   .header-inner,main,.banner{margin-left:230px}
 }
+
+/* Cetak: ringkasan bersih tanpa navigasi/tombol aksi */
+@media print{
+  .sidebar,#dock,#moreSheet,#moreScrim,.header-actions,#backToTop,.toast,#syncBanner{display:none!important}
+  body{background:#fff}
+  main{padding:0!important}
+  .card,.metric{box-shadow:none!important;break-inside:avoid}
+}

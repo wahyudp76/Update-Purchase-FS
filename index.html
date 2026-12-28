@@ -310,7 +310,7 @@ tr.row-crit:hover{background:#ffeded!important}
   .legend .row.clickable{padding:9px 9px;margin:-9px -9px;min-height:40px;box-sizing:border-box}
 }
 </style>
-<link rel="stylesheet" href="phase.css?v=64">
+<link rel="stylesheet" href="phase.css?v=65">
 </head>
 <body>
 
@@ -542,6 +542,22 @@ function persistTh(){
   }catch(e){}
 })();
 
+/* ===== Filter global tersimpan di perangkat — tidak reset saat refresh ===== */
+var OVF_KEY = 'pfs-ovfilters-v1';
+function persistOvF(){
+  try{ localStorage.setItem(OVF_KEY, JSON.stringify(state.ovF)); }catch(e){}
+}
+(function(){
+  try{
+    var s = JSON.parse(localStorage.getItem(OVF_KEY) || 'null');
+    if(s){
+      ['div','st','kep','tipe','per'].forEach(function(k){
+        if(typeof s[k] === 'string' && s[k] !== '') state.ovF[k] = s[k];
+      });
+    }
+  }catch(e){}
+})();
+
 var TABS = [
   {id:'overview', label:'Overview', icon:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'},
   {id:'delivery', label:'Delivery', icon:'<path d="M2 17V5h12v12H8M14 9h4l4 5v3h-2M14 17h2"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/>'},
@@ -588,7 +604,10 @@ function parseDMY(s){
 }
 function daysAgo(d){
   if(!d) return null;
-  var t = new Date(); t.setHours(0,0,0,0);
+  /* umur memakai hari kalender WIB (selaras Delivery), bukan zona waktu perangkat */
+  var wm = wibDate.format(new Date()).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  var t = wm ? new Date(+wm[3], +wm[2]-1, +wm[1]) : new Date();
+  if(!wm) t.setHours(0,0,0,0);
   return Math.max(0, Math.round((t - d)/86400000));
 }
 function isOK(v){
@@ -978,8 +997,8 @@ function callScript(action, rowId, values, ref){
     var j = null;
     try{ j = JSON.parse(t); }catch(e){ throw new Error('Respons bukan JSON: ' + String(t).slice(0,140)); }
     if(j && j.ok) return j;
-    if(j && /tidak ditemukan|Tab order tidak cocok/.test(j.error||'')) throw new Error('Apps Script lama tidak menemukan tab Response. Deploy Code.gs v3.5 lalu muat ulang dashboard.');
-    if(j && /tidak diizinkan: Delivery Date/.test(j.error||'')) throw new Error('Untuk menyimpan Delivery Date, perbarui deployment Apps Script ke Code.gs terbaru (v3.5).');
+    if(j && /tidak ditemukan|Tab order tidak cocok/.test(j.error||'')) throw new Error('Apps Script lama tidak menemukan tab Response. Deploy Code.gs v3.6 lalu muat ulang dashboard.');
+    if(j && /tidak diizinkan: Delivery Date/.test(j.error||'')) throw new Error('Untuk menyimpan Delivery Date, perbarui deployment Apps Script ke Code.gs terbaru (v3.6).');
     throw new Error((j && j.error) ? j.error : 'Gagal (tanpa pesan dari server)');
   });
 }
@@ -1554,8 +1573,19 @@ function openDetail(k){
 }
 async function copyValue(value){
   const notice=document.getElementById('copyNotice');
-  try { await navigator.clipboard.writeText(value); notice.textContent='Tersalin ✓'; }
-  catch(e){ window.prompt('Salin secara manual:',value); }
+  const setN=function(t){ if(notice) notice.textContent=t; };
+  try { await navigator.clipboard.writeText(value); setN('Tersalin ✓'); }
+  catch(e){
+    /* fallback tanpa prompt(): textarea sementara + salin */
+    try{
+      const ta=document.createElement('textarea');
+      ta.value=value; ta.setAttribute('readonly',''); ta.style.position='fixed'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.select();
+      const ok=document.execCommand && document.execCommand('copy');
+      ta.remove();
+      setN(ok ? 'Tersalin ✓' : 'Gagal menyalin otomatis — salin manual dari teks di layar');
+    }catch(e2){ setN('Gagal menyalin otomatis'); }
+  }
 }
 function metric(icon,label,n,sub,key,tone){
   return `<button class="card metric ${tone}" data-drill="${key}"><span>${icon}${label}</span><strong>${nf(n)}</strong><small>${sub}</small></button>`;
@@ -2345,7 +2375,7 @@ function navSvg(t, size){
 function renderNav(){
   var side=document.getElementById('sideNav');
   if(side){
-    side.innerHTML='<div class="side-kicker"><span class="side-orb"></span><span>Purchase FS</span><span class="side-version">v64</span></div>'
+    side.innerHTML='<div class="side-kicker"><span class="side-orb"></span><span>Purchase FS</span><span class="side-version">v65</span></div>'
       +NAV_GROUPS.map(function(g){
         return '<div class="nav-group"><div class="nav-group-label">'+g.label+'</div>'
           +g.ids.map(function(id){
@@ -2534,8 +2564,7 @@ function bindSection(){
   document.querySelectorAll('.divi-card').forEach(function(el){
     el.addEventListener('click', function(){
       state.divFilter = el.getAttribute('data-d');
-      state.tab = 'tabel';
-      render();
+      goToTab('tabel');
       toast('Filter divisi: '+state.divFilter);
     });
   });
@@ -2601,10 +2630,10 @@ function bindSection(){
   /* filter global bersama */
   [['ovDiv','div'],['ovSt','st'],['ovKep','kep'],['ovTipe','tipe'],['ovPer','per']].forEach(function(p){
     var el = document.getElementById(p[0]);
-    if(el){ el.addEventListener('change', function(){ state.ovF[p[1]] = el.value; Object.values(state.pg).forEach(pg=>pg.page=1); render(); }); }
+    if(el){ el.addEventListener('change', function(){ state.ovF[p[1]] = el.value; persistOvF(); Object.values(state.pg).forEach(pg=>pg.page=1); render(); }); }
   });
   var ovR = document.getElementById('ovReset');
-  if(ovR){ ovR.addEventListener('click', function(){ state.ovF = {div:'all',st:'all',kep:'all',tipe:'all',per:'all'}; render(); }); }
+  if(ovR){ ovR.addEventListener('click', function(){ state.ovF = {div:'all',st:'all',kep:'all',tipe:'all',per:'all'}; persistOvF(); render(); }); }
   /* filter tab Tipe Order */
   var tf = document.getElementById('tipeFilter');
   if(tf){ tf.addEventListener('change', function(){ state.tipeFilter = tf.value; render(); }); }
@@ -2683,6 +2712,8 @@ function toggleModal(show, info){
     } else {
       note.style.display = 'none';
     }
+    var firstF = document.getElementById('fTgl');
+    if(firstF) try{ firstF.focus(); }catch(e){}
   }
 }
 
@@ -3126,6 +3157,18 @@ document.addEventListener('change', function(e){
   }
 });
 document.addEventListener('keydown', function(e){
+  if(e.key==='Tab'){
+    var mbT=document.getElementById('modalBack');
+    if(mbT && mbT.style.display==='flex'){
+      var visT=[];
+      mbT.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])').forEach(function(el){ if(el.getClientRects().length) visT.push(el); });
+      if(visT.length){
+        var firstT=visT[0], lastT=visT[visT.length-1];
+        if(e.shiftKey && document.activeElement===firstT){ e.preventDefault(); lastT.focus(); }
+        else if(!e.shiftKey && document.activeElement===lastT){ e.preventDefault(); firstT.focus(); }
+      }
+    }
+  }
   if(e.key==='Escape'){ if(panel.open) return; var mb=document.getElementById('modalBack'); if(mb && mb.style.display==='flex'){ closeModal(); return; } setMoreNav(false); closeDrill(); return; }
   if(e.key==='Enter'){
     var el = e.target && e.target.closest ? e.target.closest('[data-drill]') : null;
@@ -3149,6 +3192,11 @@ backToTop.addEventListener('click', function(){
   document.querySelector('header.top').focus({preventScroll:true});
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   window.scrollTo({top:0, behavior:reduced ? 'instant' : 'smooth'});
+});
+
+/* sync ulang saat tab kembali terlihat bila data sudah >5 menit (tetap manual, tanpa polling) */
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState==='visible' && LIVE && LAST_SYNC && !SYNC_BUSY && (Date.now()-LAST_SYNC.getTime()) > 5*60*1000) refresh();
 });
 
 /* tutup sheet navigasi HP: tombol ×, scrim, dan saat layar melebar ke desktop */
